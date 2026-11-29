@@ -111,20 +111,22 @@ function sub(){
   myB().forEach(bid=>unsubS2.push(db.collection('sales').where('branch','==',bid).where('month','==',month).onSnapshot(s=>{salesErr='';rowsB[bid]=s.docs.map(d=>d.data());rows=[].concat(...Object.values(rowsB));render()},e=>{salesErr=e.message||'error';render()})))
 }
 const saveCfg=()=>db.doc('config/main').set(cfg).catch(err);
-const GN={ovio:'Ovio',little:'Little Ovio'};
+const GN={ovio:'Ovio',little:'Little Ovio',all:'Ovio + Little Ovio'};
+const idsOf=g=>cfg.branches.filter(b=>(b.group||'ovio')===g).map(b=>b.id);
 const myB=()=>me&&Array.isArray(me.branches)?me.branches:(me&&me.branch?[me.branch]:[]);
 const can=p=>isAdmin||!me||!Array.isArray(me.perms)||me.perms.includes(p);
-const gb=()=>isAdmin?cfg.branches.filter(b=>(b.group||'ovio')===grp):cfg.branches.filter(b=>myB().includes(b.id));
+const gb=()=>isAdmin?(grp==='all'?cfg.branches.slice():cfg.branches.filter(b=>(b.group||'ovio')===grp)):cfg.branches.filter(b=>myB().includes(b.id));
 const gtitle=()=>isAdmin?GN[grp]:'فروعك';
 const gset=()=>new Set(gb().map(b=>b.id));
 const bFull=b=>GN[b.group||'ovio']+' · '+b.name;
+const bl=b=>isAdmin&&grp==='all'?bFull(b):b.name;
 const bName=id=>(cfg.branches.find(b=>b.id===id)||{name:'؟'}).name;
 const dim=()=>{const[y,m]=month.split('-').map(Number);return new Date(y,m,0).getDate()};
-const tgt=b=>{const t=cfg.targets[month]||{};return b==='all'?gb().reduce((a,x)=>a+(+t[x.id]||0),0):(+t[b]||0)};
+const tgt=(b,ids)=>{const t=cfg.targets[month]||{};return b==='all'?(ids||gb().map(x=>x.id)).reduce((a,id)=>a+(+t[id]||0),0):(+t[b]||0)};
 const CH=['dine','take','del','cat'],CL={dine:'Dine in',take:'Take away',del:'Delivery',cat:'Catering'};
 function cutDay(){const t=today(),cm=t.slice(0,7),D=dim();return month<cm?D:month>cm?0:Math.min(D,+t.slice(8))}
-function calc(b){
-  const G=gset(),r=rows.filter(x=>b==='all'?G.has(x.branch):x.branch===b),D=dim(),T=tgt(b),by={};
+function calc(b,ids){
+  const G=ids?new Set(ids):gset(),r=rows.filter(x=>b==='all'?G.has(x.branch):x.branch===b),D=dim(),T=tgt(b,ids),by={};
   const ch={};CH.forEach(k=>ch[k]={s:0,n:0});
   let S=0,I=0;
   r.forEach(x=>{CH.forEach(k=>{if(x[k]){ch[k].s+=x[k].s||0;ch[k].n+=x[k].n||0}});if(x.monthly){S+=x.sales;I+=x.invoices;return}const d=+x.date.slice(8);(by[d]=by[d]||{s:0,i:0,n:0});by[d].s+=x.sales;by[d].i+=x.invoices});
@@ -175,7 +177,7 @@ function chartCum(c){
   return `<div class="chart"><svg viewBox="0 0 ${W} ${H}">${g}${tl}${ac}${pj}${xt}</svg></div><div class="lg"><span><i style="background:#5fd3a6"></i>الفعلي التراكمي</span><span><i style="background:#f2c46d"></i>التارجت التراكمي</span><span><i style="background:#eaeef4"></i>التوقع لآخر الشهر</span></div>`
 }
 function chartBranches(){
-  const rows=gb().map(b=>({n:b.name,c:calc(b.id)}));
+  const rows=gb().map(b=>({n:bl(b),c:calc(b.id)}));
   if(!rows.length)return '<span class="mut">أضف فروع</span>';
   const mx=Math.max(130,...rows.map(r=>Math.max(isFinite(r.c.pct)?r.c.pct:0,isFinite(r.c.pp)?r.c.pp:0)))*1.02;
   return rows.map(r=>{const a=isFinite(r.c.pct)?r.c.pct:0,p=isFinite(r.c.pp)?r.c.pp:0;
@@ -186,13 +188,19 @@ function chartChannels(c){
   if(!tot)return '<span class="mut">لا توجد بيانات قنوات بعد</span>';
   return `<div class="stk">${CH.map(k=>`<div style="width:${c.ch[k].s/tot*100}%;background:${col[k]}"></div>`).join('')}</div>`+CH.map(k=>`<div class="kv"><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${col[k]};margin-inline-end:6px"></i>${CL[k]}</span><span>${N(c.ch[k].s)} <span class="mut">(${N(c.ch[k].s/tot*100,1)}%) · ${N(c.ch[k].n)} فاتورة</span></span></div>`).join('')
 }
+function gcmp(){
+  if(!isAdmin||grp!=='all')return '';
+  const col={ovio:'#7fb4d9',little:'#5fd3a6'},gr=['ovio','little'].map(g=>({g,c:calc('all',idsOf(g))})),tot=gr.reduce((a,x)=>a+x.c.S,0);
+  return `<div class="grid">${gr.map(x=>card(GN[x.g],x.c)).join('')}</div>
+  <div class="card"><h2>مساهمة كل مجموعة في إجمالي المبيعات</h2>${tot?`<div class="stk">${gr.map(x=>`<div style="width:${x.c.S/tot*100}%;background:${col[x.g]}"></div>`).join('')}</div>`:''}${gr.map(x=>`<div class="kv"><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${col[x.g]};margin-inline-end:6px"></i>${GN[x.g]}</span><span>${N(x.c.S)} <span class="mut">(${tot?N(x.c.S/tot*100,1):0}%)</span></span></div>`).join('')}</div>`
+}
 function total(){
   const c=calc('all');
-  return `<div class="grid">${card('إجمالي '+gtitle(),c)}<div class="card"><h2>مبيعات كل يوم مقابل التارجت</h2>${chartDaily(c)}</div></div>
+  return `<div class="grid">${card('إجمالي '+gtitle(),c)}<div class="card"><h2>مبيعات كل يوم مقابل التارجت</h2>${chartDaily(c)}</div></div>${gcmp()}
   <div class="card"><h2>التراكمي مقابل التارجت والتوقع</h2>${chartCum(c)}</div>
   <div class="grid"><div class="card"><h2>المحقق والمتوقع لكل فرع</h2>${chartBranches()}</div><div class="card"><h2>توزيع المبيعات حسب القناة</h2>${chartChannels(c)}</div></div>`
 }
-const summary=()=>`<div class="grid">${gb().map(b=>card(b.name,calc(b.id))).join('')||'<div class="card">أضف الفروع من الإعدادات</div>'}</div>`;
+const summary=()=>`<div class="grid">${gb().map(b=>card(bl(b),calc(b.id))).join('')||'<div class="card">أضف الفروع من الإعدادات</div>'}</div>`;
 function daily(b){
   const c=calc(b),dt=c.T?c.T/c.D:0,up=Math.max(c.last,c.cut);let cs=0,ct=0,h='';
   for(let d=1;d<=up;d++){
@@ -207,7 +215,7 @@ function entry(){
   const bs=gb();
   if(!bs.length)return `<div class="card">${isAdmin?'ابدأ بإضافة الفروع من تبويب الإعدادات.':'حسابك مش مربوط بفرع. كلم الأدمن.'}</div>`;
   return `<div class="card"><h2>إدخال مبيعات يوم</h2><div class="row">
-  <div class="f"><label>الفرع</label><select id="eb">${bs.map(b=>`<option value="${b.id}">${b.name}</option>`).join('')}</select></div>
+  <div class="f"><label>الفرع</label><select id="eb">${bs.map(b=>`<option value="${b.id}">${bl(b)}</option>`).join('')}</select></div>
   <div class="f"><label>التاريخ</label><input id="ed" type="date" value="${today()}"></div></div>
   ${CH.map(k=>`<div class="row" style="margin-top:10px"><b style="flex:1 1 100%">${CL[k]}</b>
   <div class="f"><label>المبيعات</label><input id="s_${k}" type="number" inputmode="decimal" oninput="av()"></div>
@@ -230,7 +238,7 @@ async function saveE(){
 }
 function settings(){
   const t=cfg.targets[month]||{},bo=cfg.branches.map(b=>`<option value="${b.id}">${bFull(b)}</option>`).join('');
-  return `<div class="card"><h2>فروع ${GN[grp]}</h2><div class="row"><input id="nb" placeholder="اسم فرع جديد في ${GN[grp]}" style="flex:1"><button class="p" onclick="addB()">إضافة</button></div>
+  return `<div class="card"><h2>فروع ${GN[grp]}</h2><div class="row"><input id="nb" placeholder="اسم فرع جديد في ${GN[grp]}" style="flex:1">${grp==='all'?'<select id="nbg" style="width:130px"><option value="ovio">Ovio</option><option value="little">Little Ovio</option></select>':''}<button class="p" onclick="addB()">إضافة</button></div>
   ${gb().map(b=>`<div class="kv"><span>${b.name}</span><button class="sm" onclick="delB('${b.id}')">حذف</button></div>`).join('')}</div>
   <div class="card"><h2>التارجت الشهري (${month})</h2>
   ${gb().map(b=>`<div class="row" style="margin-bottom:6px"><span style="flex:1">${b.name}</span><input type="number" inputmode="decimal" style="width:140px" value="${t[b.id]||''}" onchange="setT('${b.id}',this.value)"></div>`).join('')||'<span class="mut">أضف فروع الأول</span>'}
@@ -246,7 +254,7 @@ function settings(){
   <span class="row"><button class="sm" onclick="uedit='${u.uid}';render()">الصلاحيات</button><button class="sm" onclick="resetU('${u.email}')">باسورد</button><button class="sm" onclick="delU('${u.uid}')">إيقاف</button></span></div>
   ${uedit===u.uid?`<div class="card" style="background:var(--card2)"><div class="f"><label>الدور</label><select id="ured"><option value="user" ${u.role==='user'?'selected':''}>يوزر (بصلاحيات محددة)</option><option value="admin" ${u.role==='admin'?'selected':''}>أدمن (كل حاجة)</option></select></div>${permBox('e',u)}<div class="row" style="margin-top:8px"><button class="p" onclick="saveU('${u.uid}')">حفظ</button><button onclick="uedit=null;render()">إلغاء</button></div></div>`:''}`).join('')||'<span class="mut">لا يوجد</span>'}</div>`
 }
-function addB(){const n=$('#nb').value.trim();if(!n)return;cfg.branches.push({id:'b'+Date.now(),name:n,group:grp});saveCfg()}
+function addB(){const n=$('#nb').value.trim();if(!n)return;cfg.branches.push({id:'b'+Date.now(),name:n,group:grp==='all'?($('#nbg').value||'ovio'):grp});saveCfg()}
 function delB(id){if(!confirm('حذف الفرع؟ (البيانات القديمة هتفضل محفوظة)'))return;cfg.branches=cfg.branches.filter(b=>b.id!==id);saveCfg()}
 function setT(id,v){(cfg.targets[month]=cfg.targets[month]||{})[id]=+v;saveCfg()}
 async function addU(){
@@ -405,7 +413,7 @@ function buildImport(a,mode){
     const dt=pdate(r[0]);
     if(!dt){if(i>0)errs.push(`صف ${i+1}: التاريخ غير مفهوم`);return}
     const bn=String(r[1]==null?'':r[1]).trim();let b=mp[bn.toLowerCase()];
-    if(!b){if(!iauto||!bn){unk.add(bn||'(فاضي)');return}b={id:'b'+(Date.now()+nb.length),name:bn,group:grp};mp[bn.toLowerCase()]=b;nb.push(b)}
+    if(!b){if(!iauto||!bn||grp==='all'){unk.add(bn||'(فاضي)');return}b={id:'b'+(Date.now()+nb.length),name:bn,group:grp};mp[bn.toLowerCase()]=b;nb.push(b)}
     if(mode==='d'&&!dt.d){errs.push(`صف ${i+1}: لازم تاريخ كامل (يوم وشهر وسنة)`);return}
     if(dt.m<1||dt.m>12||(dt.d&&(dt.d<1||dt.d>31))){errs.push(`صف ${i+1}: تاريخ غير صحيح`);return}
     const v={};let S=0,I=0,bad=false;
@@ -573,7 +581,9 @@ const gRows=list=>{const G=gset();return list.filter(x=>G.has(x.branch))};
 function brSheet(){
   const L=[['الفرع','المبيعات','التارجت','% المحقق','الفواتير','متوسط الفاتورة','متوسط المبيعات اليومي','المتوقع آخر الشهر','% المتوقع','تارجت لحد اليوم','العجز لحد اليوم (سالب = زيادة)']];
   const row=(n,c)=>[n,nn(c.S),c.T||'',nn(c.pct),c.I,nn(c.ticket),nn(c.avg),nn(c.proj),nn(c.pp),c.T&&c.cut?nn(c.Tc):'',c.T&&c.cut?nn(c.def):''];
-  gb().forEach(b=>L.push(row(b.name,calc(b.id))));L.push(row('الإجمالي',calc('all')));
+  gb().forEach(b=>L.push(row(bl(b),calc(b.id))));
+  if(isAdmin&&grp==='all')['ovio','little'].forEach(g=>L.push(row('إجمالي '+GN[g],calc('all',idsOf(g)))));
+  L.push(row('الإجمالي',calc('all')));
   return{name:'الفروع',rows:L}
 }
 function dailySheet(b){
@@ -586,7 +596,9 @@ function dailySheet(b){
 function chSheet(){
   const h=['الفرع'];CH.forEach(k=>h.push(CL[k]+' مبيعات',CL[k]+' فواتير'));h.push('إجمالي المبيعات','إجمالي الفواتير');
   const L=[h],row=(n,c)=>{const r=[n];CH.forEach(k=>r.push(nn(c.ch[k].s),c.ch[k].n));r.push(nn(c.S),c.I);return r};
-  gb().forEach(b=>L.push(row(b.name,calc(b.id))));L.push(row('الإجمالي',calc('all')));
+  gb().forEach(b=>L.push(row(bl(b),calc(b.id))));
+  if(isAdmin&&grp==='all')['ovio','little'].forEach(g=>L.push(row('إجمالي '+GN[g],calc('all',idsOf(g)))));
+  L.push(row('الإجمالي',calc('all')));
   return{name:'القنوات',rows:L}
 }
 function rawSheet(list){
@@ -682,7 +694,7 @@ function render(){
   if(!isAdmin){if(!T.length){$('#app').innerHTML='<div class="card">حسابك لسه مالوش صلاحيات. كلم الأدمن.</div>';return}if(!T.some(x=>x[0]===tab))tab=T[0][0]}
   const gsw=isAdmin?`<div class="tabs">${Object.keys(GN).map(g=>`<button class="${grp===g?'on':''}" onclick="grp='${g}';fb='all';render()">${GN[g]}</button>`).join('')}</div>`:'';
   const fsel=`<div class="row" style="margin-bottom:10px"><div class="f"><label>الشهر</label><input type="month" value="${month}" onchange="month=this.value||month;sub()"></div>
-  ${tab==='day'?`<div class="f"><label>الفرع</label><select onchange="fb=this.value;render()"><option value="all">كل الفروع</option>${gb().map(b=>`<option value="${b.id}" ${fb===b.id?'selected':''}>${b.name}</option>`).join('')}</select></div>`:''}</div>`;
+  ${tab==='day'?`<div class="f"><label>الفرع</label><select onchange="fb=this.value;render()"><option value="all">كل الفروع</option>${gb().map(b=>`<option value="${b.id}" ${fb===b.id?'selected':''}>${bl(b)}</option>`).join('')}</select></div>`:''}</div>`;
   const cy=new Date().getFullYear(),ysel=`<div class="row" style="margin-bottom:10px"><div class="f"><label>السنة</label><select onchange="yr=+this.value;yLoaded=0;loadY()">${[0,1,2,3,4].map(i=>cy-i).map(y=>`<option ${y===yr?'selected':''}>${y}</option>`).join('')}</select></div><div class="f"><label>&nbsp;</label><button onclick="yLoaded=0;loadY()">تحديث البيانات</button></div></div>`;
   const expBar=(isAdmin?['tot','sum','day','ana','hc']:['tot','sum','day','hc']).includes(tab)?`<div class="row" style="margin-bottom:10px;justify-content:flex-end"><button class="sm" onclick="expX('xlsx')">⬇ Excel</button>${false?'':'<button class="sm" onclick="expX(\'pdf\')">⬇ PDF</button>'}</div>`:'';
   const sNote=!isAdmin&&salesErr&&tab!=='hc'?`<div class="card"><b class="bad">مش قادر أقرأ المبيعات.</b><p class="mut">${hesc(salesErr)}</p></div>`:'';
