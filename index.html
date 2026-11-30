@@ -111,7 +111,8 @@ function sub(){
   myB().forEach(bid=>unsubS2.push(db.collection('sales').where('branch','==',bid).where('month','==',month).onSnapshot(s=>{salesErr='';rowsB[bid]=s.docs.map(d=>d.data());rows=[].concat(...Object.values(rowsB));render()},e=>{salesErr=e.message||'error';render()})))
 }
 const saveCfg=()=>db.doc('config/main').set(cfg).catch(err);
-const GN={ovio:'Ovio',little:'Little Ovio',all:'Ovio + Little Ovio'};
+const GRPS=['ovio','little','sahel'];
+const GN={ovio:'Ovio',little:'Little Ovio',sahel:'Sahel',all:'Raya all'};
 const idsOf=g=>cfg.branches.filter(b=>(b.group||'ovio')===g).map(b=>b.id);
 const myB=()=>me&&Array.isArray(me.branches)?me.branches:(me&&me.branch?[me.branch]:[]);
 const can=p=>isAdmin||!me||!Array.isArray(me.perms)||me.perms.includes(p);
@@ -190,7 +191,7 @@ function chartChannels(c){
 }
 function gcmp(){
   if(!isAdmin||grp!=='all')return '';
-  const col={ovio:'#7fb4d9',little:'#5fd3a6'},gr=['ovio','little'].map(g=>({g,c:calc('all',idsOf(g))})),tot=gr.reduce((a,x)=>a+x.c.S,0);
+  const col={ovio:'#7fb4d9',little:'#5fd3a6',sahel:'#f2c46d'},gr=GRPS.filter(g=>idsOf(g).length).map(g=>({g,c:calc('all',idsOf(g))})),tot=gr.reduce((a,x)=>a+x.c.S,0);
   return `<div class="grid">${gr.map(x=>card(GN[x.g],x.c)).join('')}</div>
   <div class="card"><h2>مساهمة كل مجموعة في إجمالي المبيعات</h2>${tot?`<div class="stk">${gr.map(x=>`<div style="width:${x.c.S/tot*100}%;background:${col[x.g]}"></div>`).join('')}</div>`:''}${gr.map(x=>`<div class="kv"><span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${col[x.g]};margin-inline-end:6px"></i>${GN[x.g]}</span><span>${N(x.c.S)} <span class="mut">(${tot?N(x.c.S/tot*100,1):0}%)</span></span></div>`).join('')}</div>`
 }
@@ -238,7 +239,7 @@ async function saveE(){
 }
 function settings(){
   const t=cfg.targets[month]||{},bo=cfg.branches.map(b=>`<option value="${b.id}">${bFull(b)}</option>`).join('');
-  return `<div class="card"><h2>فروع ${GN[grp]}</h2><div class="row"><input id="nb" placeholder="اسم فرع جديد في ${GN[grp]}" style="flex:1">${grp==='all'?'<select id="nbg" style="width:130px"><option value="ovio">Ovio</option><option value="little">Little Ovio</option></select>':''}<button class="p" onclick="addB()">إضافة</button></div>
+  return `<div class="card"><h2>فروع ${GN[grp]}</h2><div class="row"><input id="nb" placeholder="اسم فرع جديد في ${GN[grp]}" style="flex:1">${grp==='all'?`<select id="nbg" style="width:130px">${GRPS.map(g=>`<option value="${g}">${GN[g]}</option>`).join('')}</select>`:''}<button class="p" onclick="addB()">إضافة</button></div>
   ${gb().map(b=>`<div class="kv"><span>${b.name}</span><button class="sm" onclick="delB('${b.id}')">حذف</button></div>`).join('')}</div>
   <div class="card"><h2>التارجت الشهري (${month})</h2>
   ${gb().map(b=>`<div class="row" style="margin-bottom:6px"><span style="flex:1">${b.name}</span><input type="number" inputmode="decimal" style="width:140px" value="${t[b.id]||''}" onchange="setT('${b.id}',this.value)"></div>`).join('')||'<span class="mut">أضف فروع الأول</span>'}
@@ -582,7 +583,7 @@ function brSheet(){
   const L=[['الفرع','المبيعات','التارجت','% المحقق','الفواتير','متوسط الفاتورة','متوسط المبيعات اليومي','المتوقع آخر الشهر','% المتوقع','تارجت لحد اليوم','العجز لحد اليوم (سالب = زيادة)']];
   const row=(n,c)=>[n,nn(c.S),c.T||'',nn(c.pct),c.I,nn(c.ticket),nn(c.avg),nn(c.proj),nn(c.pp),c.T&&c.cut?nn(c.Tc):'',c.T&&c.cut?nn(c.def):''];
   gb().forEach(b=>L.push(row(bl(b),calc(b.id))));
-  if(isAdmin&&grp==='all')['ovio','little'].forEach(g=>L.push(row('إجمالي '+GN[g],calc('all',idsOf(g)))));
+  if(isAdmin&&grp==='all')GRPS.filter(g=>idsOf(g).length).forEach(g=>L.push(row('إجمالي '+GN[g],calc('all',idsOf(g)))));
   L.push(row('الإجمالي',calc('all')));
   return{name:'الفروع',rows:L}
 }
@@ -597,7 +598,7 @@ function chSheet(){
   const h=['الفرع'];CH.forEach(k=>h.push(CL[k]+' مبيعات',CL[k]+' فواتير'));h.push('إجمالي المبيعات','إجمالي الفواتير');
   const L=[h],row=(n,c)=>{const r=[n];CH.forEach(k=>r.push(nn(c.ch[k].s),c.ch[k].n));r.push(nn(c.S),c.I);return r};
   gb().forEach(b=>L.push(row(bl(b),calc(b.id))));
-  if(isAdmin&&grp==='all')['ovio','little'].forEach(g=>L.push(row('إجمالي '+GN[g],calc('all',idsOf(g)))));
+  if(isAdmin&&grp==='all')GRPS.filter(g=>idsOf(g).length).forEach(g=>L.push(row('إجمالي '+GN[g],calc('all',idsOf(g)))));
   L.push(row('الإجمالي',calc('all')));
   return{name:'القنوات',rows:L}
 }
