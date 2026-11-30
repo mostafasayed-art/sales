@@ -503,17 +503,42 @@ function hcTotal(){
   const gp=`<div class="card"><h2>أكبر العجز</h2>${gaps.slice(0,10).map(x=>`<div class="kv"><span>${x.b} — ${x.t}</span><b class="bad">ناقص ${x.g} <span class="mut">(${x.a}/${x.r})</span></b></div>`).join('')||'<span class="mut">مفيش عجز حسب الوظائف (أو لسه ما اتحددش مطلوب لكل وظيفة).</span>'}</div>`;
   const L=lg([['#7fb4d9','الموجود'],['#f2c46d','المطلوب']]);
   const ch=`<div class="grid"><div class="card"><h2>الفروع: الموجود والمطلوب</h2>${chartGrouped(rs.map(x=>x.b.name),[{c:'#7fb4d9',v:rs.map(x=>x.c.act)}],rs.map(x=>x.c.req))}${L}</div><div class="card"><h2>الوظائف: الموجود والمطلوب</h2>${chartGrouped(HS,[{c:'#7fb4d9',v:T.cnt}],T.rq)}${L}<p class="mut">${HS.map((s,i)=>s+' = '+HT[i]).join(' · ')}</p></div></div>`;
-  return `<div class="grid">${kpi}${gp}</div>${bt}${mt}${ch}`
+  return `<div class="grid">${kpi}${gp}</div><div class="card"><h2>بحث وفلتر في الموظفين</h2>${hcFilterBar('')}<div id="hres">${hcResHTML()}</div></div>${bt}${mt}${ch}`
+}
+let hsq='',hft='';
+const hnorm=s=>String(s==null?'':s).toLowerCase().replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[\u064B-\u0652\u0640]/g,'').trim();
+const hsort=(a,b)=>HT.indexOf(a.title)-HT.indexOf(b.title)||String(a.no).localeCompare(String(b.no),undefined,{numeric:true});
+function hmatch(e){
+  if(hft==='__none'){if(HT.includes(e.title))return false}else if(hft&&e.title!==hft)return false;
+  const q=hnorm(hsq);return !q||hnorm(e.name).includes(q)||hnorm(e.no).includes(q)
+}
+function hcFilterBar(bid){
+  return `<div class="row" style="margin-bottom:8px"><div class="f" style="flex:2 1 180px"><label>بحث بالاسم أو الرقم الوظيفي</label><input id="hsq" value="${hesc(hsq)}" placeholder="اكتب اسم أو رقم…" oninput="hsq=this.value;hcSrch('${bid||''}')"></div><div class="f"><label>الوظيفة</label><select id="hft" onchange="hft=this.value;hcSrch('${bid||''}')"><option value="">كل الوظائف</option>${HT.map(t=>`<option ${hft===t?'selected':''}>${t}</option>`).join('')}<option value="__none" ${hft==='__none'?'selected':''}>بدون وظيفة</option></select></div><button class="sm" onclick="hsq='';hft='';render()">مسح الفلتر</button></div>`
+}
+function hcRowsHTML(bid,ro){
+  const c=hcCalc(bid),others=cfg.branches.filter(b=>b.id!==bid),all=c.emps.slice().sort(hsort),list=all.filter(hmatch);
+  const ttl=e=>ro?`<td>${hesc(e.title)||'—'}</td>`:`<td><select style="min-width:150px;${HT.includes(e.title)?'':'border-color:var(--bad)'}" onchange="hcTitle('${bid}','${e.id}',this.value)"><option value="" ${HT.includes(e.title)?'':'selected'}>— اختار الوظيفة —</option>${HT.map(t=>`<option ${e.title===t?'selected':''}>${t}</option>`).join('')}</select></td>`;
+  const act=e=>ro?'':`<td style="white-space:nowrap"><select style="width:auto;min-width:110px" onchange="hcMove('${bid}','${e.id}',this.value)"><option value="">نقل إلى…</option>${others.map(b=>`<option value="${b.id}">${bFull(b)}</option>`).join('')}</select> <button class="sm" onclick="hcEdit('${e.id}')">تعديل</button> <button class="sm" onclick="hcDel('${bid}','${e.id}')">حذف</button></td>`;
+  const rowsH=list.map(e=>`<tr><td>${hesc(e.no)}</td><td style="text-align:start">${hesc(e.name)}</td>${ttl(e)}<td style="text-align:start;white-space:normal">${hesc(e.note)}</td>${act(e)}</tr>`).join('')||`<tr><td colspan="${ro?4:5}">${all.length?'مفيش نتايج مطابقة للبحث':'لا يوجد موظفين'}</td></tr>`;
+  return{rowsH,n:list.length,total:all.length}
+}
+function hcResHTML(){
+  const all=[];gb().forEach(b=>((hc[b.id]||{}).emps||[]).forEach(e=>all.push({...e,bid:b.id,bn:b.name})));
+  if(!hsq.trim()&&!hft)return `<span class="mut">اكتب اسم أو رقم وظيفي، أو اختار وظيفة، وهتظهر النتايج هنا (من ${all.length} موظف).</span>`;
+  const list=all.filter(hmatch).sort((a,b)=>a.bn.localeCompare(b.bn)||hsort(a,b));
+  return `<p class="mut">${list.length} نتيجة${list.length>300?' (بيعرض أول 300)':''}</p><div class="sc"><table><thead><tr><th>الفرع</th><th>الرقم الوظيفي</th><th>الاسم</th><th>الوظيفة</th><th>ملاحظات</th><th></th></tr></thead><tbody>${list.slice(0,300).map(e=>`<tr><td>${hesc(e.bn)}</td><td>${hesc(e.no)}</td><td style="text-align:start">${hesc(e.name)}</td><td>${hesc(e.title)||'بدون وظيفة'}</td><td style="text-align:start;white-space:normal">${hesc(e.note)}</td><td><button class="sm" onclick="hb='${e.bid}';hedit=null;render()">فتح الفرع</button></td></tr>`).join('')||'<tr><td colspan="6">مفيش نتايج مطابقة</td></tr>'}</tbody></table></div>`
+}
+function hcSrch(bid){
+  if(bid){const R=hcRowsHTML(bid,!isAdmin);$('#hbody').innerHTML=R.rowsH;$('#hcnt').textContent=R.n+(R.n!==R.total?' من '+R.total:'')}
+  else $('#hres').innerHTML=hcResHTML()
 }
 function hcBranch(bid,ro){
   const c=hcCalc(bid),d=hc[bid]||{},cov=c.req?c.act/c.req*100:NaN,others=cfg.branches.filter(b=>b.id!==bid);
   const kpi=`<div class="card"><h2>${bName(bid)}</h2><div class="kv"><span>عدد الموظفين الحالي</span><b>${c.act}</b></div><div class="kv"><span>المطلوب</span><b>${c.req||'—'}</b></div><div class="kv"><span>الحالة</span><b>${hst(c.act,c.req)}</b></div><div class="kv"><span>نسبة التغطية</span><b class="${cls(cov)}">${P(cov)}</b></div>${c.un?`<div class="kv"><span>${ro?'موظفين بدون وظيفة محددة':'موظفين بدون وظيفة (اختارها من الجدول تحت)'}</span><b class="warn">${c.un}</b></div>`:''}</div>`;
   const tb=`<div class="card sc"><h2>الوظائف: المطلوب مقابل الموجود</h2><table><thead><tr><th>الوظيفة</th><th>المطلوب</th><th>الموجود</th><th>الفرق</th></tr></thead><tbody>${HT.map((t,i)=>`<tr><td style="text-align:start">${t}</td><td>${ro?(c.rq[i]||'—'):`<input id="hr_${i}" type="number" min="0" style="width:70px" value="${c.rq[i]||''}" onchange="hcReq('${bid}',${i},this.value)">`}</td><td>${c.cnt[i]}</td><td>${hst(c.cnt[i],c.rq[i])}</td></tr>`).join('')}</tbody><tfoot><tr><td>الإجمالي</td><td>${c.req||'—'}</td><td>${c.act}</td><td>${hst(c.act,c.req)}</td></tr></tfoot></table>
   ${ro?'':`<div class="f" style="margin-top:8px"><label>إجمالي عدد الموظفين المطلوب للفرع (بيُستخدم لو مش كاتب مطلوب لكل وظيفة)</label><input id="hq" type="number" min="0" value="${d.reqT||''}" onchange="hcReqT('${bid}',this.value)"></div>`}</div>`;
-  const emps=c.emps.slice().sort((a,b)=>HT.indexOf(a.title)-HT.indexOf(b.title)||String(a.no).localeCompare(String(b.no),undefined,{numeric:true}));
-  const ttl=e=>ro?`<td>${hesc(e.title)||'—'}</td>`:`<td><select style="min-width:150px;${HT.includes(e.title)?'':'border-color:var(--bad)'}" onchange="hcTitle('${bid}','${e.id}',this.value)"><option value="" ${HT.includes(e.title)?'':'selected'}>— اختار الوظيفة —</option>${HT.map(t=>`<option ${e.title===t?'selected':''}>${t}</option>`).join('')}</select></td>`;
-  const act=e=>ro?'':`<td style="white-space:nowrap"><select style="width:auto;min-width:110px" onchange="hcMove('${bid}','${e.id}',this.value)"><option value="">نقل إلى…</option>${others.map(b=>`<option value="${b.id}">${bFull(b)}</option>`).join('')}</select> <button class="sm" onclick="hcEdit('${e.id}')">تعديل</button> <button class="sm" onclick="hcDel('${bid}','${e.id}')">حذف</button></td>`;
-  const et=`<div class="card sc"><h2>الموظفين (${emps.length})</h2><table><thead><tr><th>الرقم الوظيفي</th><th>الاسم</th><th>الوظيفة</th><th>ملاحظات</th>${ro?'':'<th></th>'}</tr></thead><tbody>${emps.map(e=>`<tr><td>${hesc(e.no)}</td><td style="text-align:start">${hesc(e.name)}</td>${ttl(e)}<td style="text-align:start;white-space:normal">${hesc(e.note)}</td>${act(e)}</tr>`).join('')||`<tr><td colspan="${ro?4:5}">لا يوجد موظفين</td></tr>`}</tbody></table></div>`;
+  const emps=c.emps.slice().sort(hsort),R=hcRowsHTML(bid,ro);
+  const et=`<div class="card sc"><h2>الموظفين (<span id="hcnt">${R.n}${R.n!==R.total?' من '+R.total:''}</span>)</h2>${hcFilterBar(bid)}<table><thead><tr><th>الرقم الوظيفي</th><th>الاسم</th><th>الوظيفة</th><th>ملاحظات</th>${ro?'':'<th></th>'}</tr></thead><tbody id="hbody">${R.rowsH}</tbody></table></div>`;
   const ed=hedit&&emps.find(e=>e.id===hedit)||null;
   const form=ro?'':`<div class="card"><h2>${ed?'تعديل موظف':'إضافة موظف'}</h2><div class="row"><div class="f"><label>الرقم الوظيفي</label><input id="hn" value="${hesc(ed?ed.no:'')}"></div><div class="f"><label>الاسم</label><input id="hm" value="${hesc(ed?ed.name:'')}"></div><div class="f"><label>الوظيفة</label><select id="ht"><option value="">— اختار الوظيفة —</option>${HT.map(t=>`<option ${ed&&ed.title===t?'selected':''}>${t}</option>`).join('')}</select></div></div><div class="f" style="margin-top:8px"><label>ملاحظات</label><input id="hz" value="${hesc(ed?ed.note:'')}"></div><div class="row" style="margin-top:8px"><button class="p" onclick="hcSave('${bid}')">${ed?'حفظ التعديل':'إضافة'}</button>${ed?'<button onclick="hedit=null;render()">إلغاء</button>':''}</div></div>`;
   const imp=ro?'':`<div class="card"><h2>استيراد موظفين من Excel</h2><p class="mut">الأعمدة بالترتيب: الرقم الوظيفي، الاسم، الوظيفة، ملاحظات. لو الوظيفة فاضية أو مش من القايمة بيتضاف الموظف بدون وظيفة وتختارها من الجدول. الرقم الموجود بيتحدّث والباقي بيتضاف.</p><input id="hfile" type="file" accept=".xlsx,.xls,.csv" onchange="hcImport(this,'${bid}')"></div>`;
