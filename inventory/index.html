@@ -71,6 +71,12 @@ const auth=firebase.auth(),db=firebase.firestore();
 db.enablePersistence().catch(()=>{});
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 let lim=40,rt,me=null,users=[],isAdmin=false,branches=[],items=[],imgs={},uimgs={},counts={},exps=[],tab='count',branch='',month=ym(new Date()),cat='',qs='',onlyDiff=false,etype='ex',eto='',unsubs=[],timer=null,upId='';
+let curId='',repMode='last';
+const sess=(m,b)=>Object.entries(counts).filter(([k,d])=>d.m===m&&d.b===b).map(([k,d])=>({id:k,...d})).sort((a,c)=>(a.t0||a.t||0)-(c.t0||c.t||0));
+const pick=(m,b)=>{const L=sess(m,b),P=repMode==='done'?L.filter(x=>x.done):L;return P.length?P[P.length-1]:null};
+const curSess=()=>{const L=sess(month,branch);return curId&&L.some(x=>x.id===curId)?curId:(L.length?L[L.length-1].id:'')};
+const newId=()=>key(month,branch)+'__'+Date.now().toString(36);
+const nq=d=>Object.keys((d&&d.q)||{}).length;
 const AR={'auth/invalid-credential':'الإيميل أو الباسورد غلط','auth/wrong-password':'الباسورد غلط','auth/user-not-found':'الحساب غير موجود','auth/too-many-requests':'محاولات كتير، استنى شوية','auth/email-already-in-use':'الإيميل ده مستخدم'};
 const err=e=>alert(AR[e.code]||('حصل خطأ: '+(e.message||e)));
 const flash=()=>{const e=$('#st');e.classList.add('on');setTimeout(()=>e.classList.remove('on'),1200)};
@@ -117,10 +123,10 @@ function login(){
 const doLogin=()=>auth.signInWithEmailAndPassword($('#le').value.trim(),$('#lp').value).catch(err);
 const forgot=()=>{const e=$('#le').value.trim();if(!e){alert('اكتب الإيميل الأول');return}auth.sendPasswordResetEmail(e).then(()=>alert('اتبعتلك لينك تغيير الباسورد')).catch(err)};
 
-const TABS=[['count','الجرد'],['rep','التقرير'],['log','السجل'],['exp','صرف / تحويل'],['set','الإعدادات']];
+const TABS=[['count','الجرد'],['rep','التقرير'],['hist','تاريخ الجرد'],['log','السجل'],['exp','صرف / تحويل'],['set','الإعدادات']];
 function head(){
- const wide=tab==='rep'||tab==='log';let h='';
- if(tab!=='set')h='<div class="bar"><input type="month" id="mo" value="'+month+'">'+(isAdmin?'<select id="br">'+(wide?'<option value="*"'+(branch==='*'?' selected':'')+'>كل الفروع</option>':'')+branches.map(b=>'<option value="'+b.id+'"'+(b.id===branch?' selected':'')+'>'+esc(b.name)+'</option>').join('')+'</select>':'<div class="card" style="margin:0;text-align:center">'+esc(bname(branch))+'</div>')+'</div>';
+ const wide=tab==='rep'||tab==='log'||tab==='hist';let h='';
+ if(tab!=='set')h='<div class="bar">'+(tab==='hist'?'':'<input type="month" id="mo" value="'+month+'">')+(isAdmin?'<select id="br">'+(wide?'<option value="*"'+(branch==='*'?' selected':'')+'>كل الفروع</option>':'')+branches.map(b=>'<option value="'+b.id+'"'+(b.id===branch?' selected':'')+'>'+esc(b.name)+'</option>').join('')+'</select>':'<div class="card" style="margin:0;text-align:center">'+esc(bname(branch))+'</div>')+'</div>';
  if(isAdmin)h='<div class="tabs">'+TABS.map(t=>'<button class="'+(tab===t[0]?'on':'')+'" data-t="'+t[0]+'">'+t[1]+'</button>').join('')+'</div>'+h;
  return h;
 }
@@ -128,21 +134,22 @@ function render(){clearTimeout(rt);rt=setTimeout(draw,30)}
 function draw(){
  if(!me)return;
  const a=document.activeElement;if(a&&(a.classList.contains('q')||['qs','en','eq','ic','in','ik','un','ue','up','bn'].includes(a.id)||a.hasAttribute('data-bn')))return;
- if(tab!=='rep'&&tab!=='log'&&branch==='*')branch=(branches[0]||{}).id||'';
+ if(tab!=='rep'&&tab!=='log'&&tab!=='hist'&&branch==='*')branch=(branches[0]||{}).id||'';
  let h=head();
  if(tab==='set'&&isAdmin)h+=vSet();
  else if(!items.length)h+='<div class="m">'+(isAdmin?'لسه ما فيش أصناف. روح للإعدادات واستورد ملف Excel.':'الأصناف لسه ما اتجهزتش، كلم الأدمن.')+'</div>';
  else if(tab==='count')h+=vCount();
  else if(tab==='rep'&&isAdmin)h+=vRep();
  else if(tab==='log'&&isAdmin)h+=vLog();
+ else if(tab==='hist'&&isAdmin)h+=vHist();
  else if(tab==='exp'&&isAdmin)h+=vExp();
  $('#app').className='';$('#app').innerHTML=h;wire();
 }
 function wire(){
  const f=(id,fn)=>{const e=$(id);if(e)e.onclick=fn};
  document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
- const mo=$('#mo');if(mo)mo.onchange=()=>{month=mo.value||month;render()};
- const br=$('#br');if(br)br.onchange=()=>{branch=br.value;render()};
+ const mo=$('#mo');if(mo)mo.onchange=()=>{month=mo.value||month;curId='';render()};
+ const br=$('#br');if(br)br.onchange=()=>{branch=br.value;curId='';render()};
  document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{cat=b.dataset.c;lim=40;render()});
  const q=$('#qs');if(q)q.oninput=()=>{qs=q.value;lim=40;const p=q.selectionStart;render();setTimeout(()=>{const n=$('#qs');if(n){n.focus();n.setSelectionRange(p,p)}},60)};
  document.querySelectorAll('.q').forEach(i=>{i.oninput=()=>setQ(i.dataset.i,i.value);i.onblur=()=>setTimeout(render,50)});
@@ -150,7 +157,11 @@ function wire(){
  document.querySelectorAll('[data-up]').forEach(e=>e.onclick=()=>{upId=e.dataset.up});
  document.querySelectorAll('[data-ed]').forEach(e=>e.onclick=()=>editItem(e.dataset.ed));
  document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{if(confirm('تحذف الحركة دي؟'))db.doc('inv_exp/'+b.dataset.d).delete().catch(err)});
- f('#more',()=>{lim+=40;render()});f('#sub',submit);f('#xlc',exportCount);f('#xlr',exportRep);f('#xll',exportLog);
+ f('#more',()=>{lim+=40;render()});f('#newS',newSession);
+ document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{curId=b.dataset.s;render()});
+ document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>viewSession(b.dataset.v));
+ document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>exportSession(b.dataset.x));
+ const rm=$('#rmode');if(rm)rm.onchange=()=>{repMode=rm.value;render()};f('#sub',submit);f('#xlc',exportCount);f('#xlr',exportRep);f('#xll',exportLog);
  f('#addExp',addExp);f('#addIt',addIt);f('#addU',addU);
  f('#addBr',addBranch);f('#cpB',()=>copyBranches(false));f('#cpU',copyUsers);
  document.querySelectorAll('[data-bn]').forEach(i=>i.onchange=()=>{const v=i.value.trim();if(v)saveBranches(branches.map(b=>b.id===i.dataset.bn?{...b,name:v}:b))});
@@ -165,30 +176,40 @@ function wire(){
 
 /* ===== الجرد ===== */
 function setQ(id,v){
- const k=key(month,branch),d=counts[k]||{},q={...(d.q||{})};
+ let k=curSess();if(!k){k=newId();curId=k}
+ const d=counts[k]||{},q={...(d.q||{})};
  if(v==='')delete q[id];else q[id]=Math.max(0,Number(v)||0);
- const n=Object.keys(q).length,now=Date.now(),doc={m:month,b:branch,q,by:me.uid,t:now,t0:d.t0||now,n,done:false,td:d.td||null};
+ const n=Object.keys(q).length,now=Date.now(),doc={...d,m:month,b:branch,q,by:me.uid,t:now,t0:d.t0||now,n,done:!!d.done&&isAdmin,td:d.td||null};
  counts[k]=doc;clearTimeout(timer);
  timer=setTimeout(()=>db.doc('inv_counts/'+k).set(doc).then(flash).catch(err),700);
  $('#pg').style.width=(100*n/items.length)+'%';$('#pt').textContent=n+' / '+items.length;
 }
+function newSession(){
+ const L=sess(month,branch),last=L[L.length-1];
+ if(last&&!last.done){alert('كمّل الجرد الحالي وابعته الأول');return}
+ const id=newId(),now=Date.now(),doc={m:month,b:branch,q:{},by:me.uid,t:now,t0:now,n:0,done:false,td:null};
+ counts[id]=doc;curId=id;db.doc('inv_counts/'+id).set(doc).then(flash).catch(err);render();
+}
 function submit(){
- const k=key(month,branch),d=counts[k];
- if(!d||!Object.keys(d.q||{}).length){alert('اكتب الجرد الأول');return}
- const n=Object.keys(d.q).length;
+ const k=curSess(),d=counts[k];
+ if(!d||!nq(d)){alert('اكتب الجرد الأول');return}
+ if(d.done){alert('الجرد ده اتبعت قبل كده');return}
+ const n=nq(d);
  if(n<items.length&&!confirm('جردت '+n+' من '+items.length+' صنف. تبعت كده؟'))return;
  clearTimeout(timer);const now=Date.now();
  db.doc('inv_counts/'+k).set({...d,m:month,b:branch,by:me.uid,t:now,n,done:true,td:now}).then(()=>{flash();alert('تم إرسال الجرد ✅')}).catch(err);
 }
 function vCount(){
- const d=counts[key(month,branch)]||{},q=d.q||{},n=Object.keys(q).length;
- let h='<div class="mut" style="display:flex;justify-content:space-between"><span>تم جرد</span><span id="pt" dir="ltr">'+n+' / '+items.length+'</span></div><div class="pg"><i id="pg" style="width:'+(100*n/items.length)+'%"></i></div>';
- if(d.done)h+='<div class="card"><span class="bd2 ok">✅ اتبعت الجرد '+fmt(d.td)+'</span></div>';
+ const L=sess(month,branch),k=curSess(),d=counts[k]||{},q=d.q||{},n=Object.keys(q).length,locked=!!d.done&&!isAdmin;
+ let h='<div class="cats">'+L.map((x,i)=>'<button data-s="'+x.id+'" class="'+(x.id===k?'on':'')+'">جرد '+(i+1)+(x.done?' ✅':' ✏️')+' · '+fmt(x.t0||x.t)+'</button>').join('')+'<button class="s" id="newS">+ جرد جديد</button></div>';
+ if(!L.length)h+='<div class="card mut">لسه مفيش جرد الشهر ده. ابدأ بكتابة الكميات.</div>';
+ h+='<div class="mut" style="display:flex;justify-content:space-between"><span>تم جرد</span><span id="pt" dir="ltr">'+n+' / '+items.length+'</span></div><div class="pg"><i id="pg" style="width:'+(100*n/items.length)+'%"></i></div>';
+ if(d.done)h+='<div class="card"><span class="bd2 ok">✅ اتبعت الجرد '+fmt(d.td)+'</span>'+(isAdmin?'':'<div class="mut">مش هتقدر تعدّله. لو عايز تجرد تاني دوس «جرد جديد».</div>')+'</div>';
  h+='<div class="cats"><button data-c="" class="'+(!cat?'on':'')+'">الكل</button>'+cats().map(c=>'<button data-c="'+esc(c)+'" class="'+(cat===c?'on':'')+'">'+esc(c)+'</button>').join('')+'</div><div class="bar"><input id="qs" placeholder="بحث بالاسم أو الكود" value="'+esc(qs)+'"></div>';
- const L=items.filter(i=>(!cat||i.cat===cat)&&(!qs||(i.name+' '+(i.ar||'')+' '+i.code).toLowerCase().includes(qs.toLowerCase())));
- h+='<div class="gr">'+(L.slice(0,lim).map(i=>'<div class="card row"><div class="th"'+(src(i)?' data-z="'+i.id+'"><img loading="lazy" src="'+src(i)+'">':'>📦')+'</div><div class="n"><b>'+esc(i.name)+'</b><small>'+(i.ar?esc(i.ar)+' · ':'')+esc(i.code)+'</small>'+(isAdmin?'<div><label class="up" for="fi" data-up="'+i.id+'">📷 '+(src(i)?'غيّر':'ضيف')+' الصورة</label><span class="up" data-ed="'+i.id+'">✏️ تعديل</span></div>':'')+'</div><input class="q" type="number" inputmode="numeric" min="0" data-i="'+i.id+'" value="'+(q[i.id]??'')+'" placeholder="—"></div>').join('')||'<div class="m">مفيش نتايج</div>')+'</div>';
- if(L.length>lim)h+='<button class="s" id="more" style="margin-top:8px">عرض المزيد ('+(L.length-lim)+')</button>';
- return h+'<div class="bar" style="margin-top:12px"><button id="sub">إرسال الجرد ✅</button><button class="s" id="xlc">تحميل Excel</button></div>';
+ const F=items.filter(i=>(!cat||i.cat===cat)&&(!qs||(i.name+' '+(i.ar||'')+' '+i.code).toLowerCase().includes(qs.toLowerCase())));
+ h+='<div class="gr">'+(F.slice(0,lim).map(i=>'<div class="card row"><div class="th"'+(src(i)?' data-z="'+i.id+'"><img loading="lazy" src="'+src(i)+'">':'>📦')+'</div><div class="n"><b>'+esc(i.name)+'</b><small>'+(i.ar?esc(i.ar)+' · ':'')+esc(i.code)+'</small>'+(isAdmin?'<div><label class="up" for="fi" data-up="'+i.id+'">📷 '+(src(i)?'غيّر':'ضيف')+' الصورة</label><span class="up" data-ed="'+i.id+'">✏️ تعديل</span></div>':'')+'</div><input class="q" type="number" inputmode="numeric" min="0" data-i="'+i.id+'" value="'+(q[i.id]??'')+'" placeholder="—"'+(locked?' disabled':'')+'></div>').join('')||'<div class="m">مفيش نتايج</div>')+'</div>';
+ if(F.length>lim)h+='<button class="s" id="more" style="margin-top:8px">عرض المزيد ('+(F.length-lim)+')</button>';
+ return h+'<div class="bar" style="margin-top:12px"><button id="sub"'+(d.done?' disabled':'')+'>إرسال الجرد ✅</button><button class="s" id="xlc">تحميل Excel</button></div>';
 }
 function editItem(id){
  const it=items.find(x=>x.id===id);if(!it)return;
@@ -232,7 +253,7 @@ function calc(B){
  items.forEach(it=>{
   let op=0,iss=0,tr=0,act=0,diff=0,has=false,cmp=false;
   B.forEach(b=>{
-   const c=(counts[key(month,b)]||{}).q||{},p=(counts[key(pm,b)]||{}).q||{};
+   const c=(pick(month,b)||{}).q||{},p=(pick(pm,b)||{}).q||{};
    let s=0,t=0;
    ex.forEach(e=>{if(e.i!==it.id)return;if(e.ty==='tr'){if(e.to===b)t+=e.q;if(e.b===b)t-=e.q}else if(e.b===b)s+=e.q});
    iss+=s;tr+=t;
@@ -246,9 +267,10 @@ function calc(B){
 }
 const sel=()=>branch==='*'?branches.map(b=>b.id):[branch];
 function vRep(){
- const B=sel(),R=calc(B),missing=B.filter(b=>!counts[key(month,b)]).map(bname);
+ const B=sel(),R=calc(B),missing=B.filter(b=>!pick(month,b)).map(bname);
  const bad=R.filter(r=>r.diff!==null&&r.diff<0),tot=bad.reduce((s,r)=>s+r.diff,0);
  let h='<div class="sum"><div><b class="neg">'+bad.length+'</b><span class="mut">أصناف فيها عجز</span></div><div><b class="neg">'+tot+'</b><span class="mut">إجمالي العجز</span></div><div><b>'+R.filter(r=>r.has).length+'</b><span class="mut">أصناف اتجردت</span></div></div>';
+ h+='<div class="bar"><select id="rmode"><option value="last"'+(repMode==='last'?' selected':'')+'>اعتمد آخر جرد في الشهر</option><option value="done"'+(repMode==='done'?' selected':'')+'>اعتمد آخر جرد اتبعت</option></select></div>';
  if(missing.length)h+='<div class="card mut">لسه ما جردوش الشهر ده: '+esc(missing.join('، '))+'</div>';
  h+='<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="od" style="width:auto"'+(onlyDiff?' checked':'')+'> اعرض الأصناف اللي فيها فرق بس</label>';
  const rows=R.filter(r=>!onlyDiff||(r.diff!==null&&r.diff!==0));
@@ -258,8 +280,8 @@ function vRep(){
 
 /* ===== السجل ===== */
 function logData(){
- const B=sel(),st=B.map(b=>({b,d:counts[key(month,b)]})),ev=[];
- st.forEach(s=>{if(!s.d)return;ev.push({t:s.d.t0||s.d.t,x:'بدأ فرع '+bname(s.b)+' الجرد'});if(s.d.done)ev.push({t:s.d.td,x:'فرع '+bname(s.b)+' أرسل جرده ('+s.d.n+' صنف)'})});
+ const B=sel(),ev=[],st=[];
+ B.forEach(b=>{const L=sess(month,b);st.push({b,L});L.forEach((x,i)=>{ev.push({t:x.t0||x.t,x:'بدأ فرع '+bname(b)+' جرد '+(i+1)});if(x.done)ev.push({t:x.td,x:'فرع '+bname(b)+' أرسل جرد '+(i+1)+' ('+nq(x)+' صنف)'})})});
  exps.filter(e=>e.m===month&&(branch==='*'||e.b===branch||e.to===branch)).forEach(e=>{
   ev.push({t:e.t,x:e.ty==='tr'?'تحويل '+e.q+' × '+iname(e.i)+' من '+bname(e.b)+' إلى '+bname(e.to)+(e.n?' ('+e.n+')':''):'صرف '+e.q+' × '+iname(e.i)+' لفرع '+bname(e.b)+(e.n?' ('+e.n+')':'')})});
  ev.sort((a,b)=>(b.t||0)-(a.t||0));
@@ -267,9 +289,9 @@ function logData(){
 }
 function vLog(){
  const{st,ev}=logData();
- let h='<h2>حالة الجرد</h2>'+st.map(s=>{const d=s.d;
-  const badge=!d?'<span class="bd2 no">لم يجرد</span>':d.done?'<span class="bd2 ok">✅ اتبعت</span>':'<span class="bd2">جزئي '+d.n+' / '+items.length+'</span>';
-  return'<div class="card"><div class="row"><b class="n">'+esc(bname(s.b))+'</b>'+badge+'</div>'+(d?'<small>بدأ: '+fmt(d.t0||d.t)+' · آخر تعديل: '+fmt(d.t)+(d.done?' · أُرسل: '+fmt(d.td):'')+(uname(d.by)?' · بواسطة: '+esc(uname(d.by)):'')+'</small>':'')+'</div>'}).join('');
+ let h='<h2>حالة الجرد</h2>'+st.map(s=>{const L=s.L,d=L[L.length-1];
+  const badge=!d?'<span class="bd2 no">لم يجرد</span>':d.done?'<span class="bd2 ok">✅ اتبعت</span>':'<span class="bd2">جزئي '+nq(d)+' / '+items.length+'</span>';
+  return'<div class="card"><div class="row"><b class="n">'+esc(bname(s.b))+(L.length>1?' ('+L.length+' جرود)':'')+'</b>'+badge+'</div>'+L.map((x,i)=>'<small>جرد '+(i+1)+': بدأ '+fmt(x.t0||x.t)+' · '+(x.done?'أُرسل '+fmt(x.td):'جزئي '+nq(x)+'/'+items.length)+(uname(x.by)?' · '+esc(uname(x.by)):'')+'</small>').join('<br>')+'</div>'}).join('');
  h+='<h2 style="margin-top:14px">الحركة (صرف وتحويل وجرد)</h2><div class="card">'+(ev.map(e=>'<div class="ev"><time>'+fmt(e.t)+'</time><span>'+esc(e.x)+'</span></div>').join('')||'<div class="m">مفيش حركات</div>')+'</div>';
  return h+'<button class="s" id="xll">تحميل السجل Excel</button>';
 }
@@ -282,26 +304,54 @@ async function xlsx(file,sheets){
 }
 const W=[{wch:20},{wch:12},{wch:38},{wch:26},{wch:12},{wch:10},{wch:12},{wch:10},{wch:10}];
 function exportCount(){
- const q=(counts[key(month,branch)]||{}).q||{};
- xlsx('جرد-'+bname(branch)+'-'+month+'.xlsx',[[bname(branch),[['القسم','الكود','الصنف','بالعربي','الكمية']].concat(items.map(i=>[i.cat,i.code||'',i.name,i.ar||'',q[i.id]??''])),W]]).catch(err);
+ const L=sess(month,branch),k=curSess(),q=((counts[k]||{}).q)||{};
+ xlsx('جرد-'+bname(branch)+'-'+month+(L.length>1?'-'+(L.findIndex(x=>x.id===k)+1):'')+'.xlsx',[[bname(branch),[['القسم','الكود','الصنف','بالعربي','الكمية']].concat(items.map(i=>[i.cat,i.code||'',i.name,i.ar||'',q[i.id]??''])),W]]).catch(err);
 }
 function exportRep(){
  const B=sel(),hdr=['القسم','الكود','الصنف','بالعربي','الشهر السابق','صرف','تحويل (صافي)','الجرد','الفرق'];
  const mk=ids=>calc(ids).map(r=>[r.it.cat,r.it.code||'',r.it.name,r.it.ar||'',r.op,r.iss,r.tr,r.has?r.act:'',r.diff===null?'':r.diff]);
  const sh=[];
  if(branch==='*'){
-  sh.push(['مقارنة الفروع',[['القسم','الكود','الصنف','بالعربي'].concat(B.map(bname))].concat(items.map(i=>[i.cat,i.code||'',i.name,i.ar||''].concat(B.map(b=>{const v=((counts[key(month,b)]||{}).q||{})[i.id];return v===undefined?'':v}))))]);
+  sh.push(['مقارنة الفروع',[['القسم','الكود','الصنف','بالعربي'].concat(B.map(bname))].concat(items.map(i=>[i.cat,i.code||'',i.name,i.ar||''].concat(B.map(b=>{const v=((pick(month,b)||{}).q||{})[i.id];return v===undefined?'':v}))))]);
   sh.push(['إجمالي',[hdr].concat(mk(B)),W]);
  }
  B.forEach(b=>sh.push([bname(b),[hdr].concat(mk([b])),W]));
  xlsx('تقرير-'+(branch==='*'?'كل-الفروع':bname(branch))+'-'+month+'.xlsx',sh).catch(err);
 }
 function exportLog(){
- const{st,ev}=logData();
+ const{st,ev}=logData(),rows=[];
+ st.forEach(s=>{if(!s.L.length)rows.push([bname(s.b),'','لم يجرد','','','','','']);s.L.forEach((x,i)=>rows.push([bname(s.b),i+1,x.done?'أُرسل':'جزئي',nq(x),fmt(x.t0||x.t),fmt(x.t),x.done?fmt(x.td):'',uname(x.by)]))});
  xlsx('سجل-'+month+'.xlsx',[
-  ['حالة الجرد',[['الفرع','الحالة','عدد الأصناف','بدأ','آخر تعديل','أُرسل','بواسطة']].concat(st.map(s=>[bname(s.b),!s.d?'لم يجرد':s.d.done?'أُرسل':'جزئي',s.d?s.d.n:0,s.d?fmt(s.d.t0||s.d.t):'',s.d?fmt(s.d.t):'',s.d&&s.d.done?fmt(s.d.td):'',s.d?uname(s.d.by):'']))],
+  ['حالة الجرد',[['الفرع','رقم الجرد','الحالة','عدد الأصناف','بدأ','آخر تعديل','أُرسل','بواسطة']].concat(rows)],
   ['الحركة',[['الوقت','الحدث']].concat(ev.map(e=>[fmt(e.t),e.x])),[{wch:20},{wch:80}]]
  ]).catch(err);
+}
+function prevOf(id){
+ const d=counts[id];if(!d)return null;
+ const L=Object.entries(counts).filter(([k,x])=>x.b===d.b).map(([k,x])=>({id:k,...x})).sort((a,b)=>(a.t0||a.t||0)-(b.t0||b.t||0)),i=L.findIndex(x=>x.id===id);
+ return i>0?L[i-1]:null;
+}
+function sessRows(id){
+ const d=counts[id]||{},q=d.q||{},p=prevOf(id),pq=p?(p.q||{}):null;
+ return items.filter(i=>q[i.id]!==undefined||(pq&&pq[i.id]!==undefined)).map(i=>({it:i,v:q[i.id],pv:pq?pq[i.id]:undefined}));
+}
+function viewSession(id){
+ const d=counts[id]||{},p=prevOf(id),R=sessRows(id);
+ const z=document.createElement('div');z.className='zm';z.style.alignItems='flex-start';z.style.overflow='auto';
+ z.innerHTML='<div class="card" style="width:min(720px,96%);margin:4vh 0"><div class="row"><h2 class="n">'+esc(bname(d.b))+' — '+esc(d.m)+'</h2><button class="s" id="vx" style="width:auto">إغلاق</button></div><div class="mut" style="margin-bottom:8px">'+(p?'المقارنة بالجرد السابق ('+fmt(p.t0||p.t)+')':'ده أول جرد للفرع')+'</div><div class="tw"><table><tr><th>الصنف</th><th>الجرد</th>'+(p?'<th>السابق</th><th>الفرق</th>':'')+'</tr>'+R.map(r=>{const df=p&&r.v!==undefined&&r.pv!==undefined?r.v-r.pv:null;return'<tr><td>'+esc(r.it.name)+'</td><td>'+(r.v??'—')+'</td>'+(p?'<td>'+(r.pv??'—')+'</td><td class="'+(df<0?'neg':df>0?'pos':'')+'">'+(df===null?'—':(df>0?'+':'')+df)+'</td>':'')+'</tr>'}).join('')+'</table></div></div>';
+ document.body.appendChild(z);z.querySelector('#vx').onclick=()=>z.remove();
+}
+function exportSession(id){
+ const d=counts[id]||{},p=prevOf(id),pq=p?(p.q||{}):{},q=d.q||{};
+ const rows=items.filter(i=>q[i.id]!==undefined||pq[i.id]!==undefined).map(i=>[i.cat,i.code||'',i.name,i.ar||'',q[i.id]??'',p?(pq[i.id]??''):'',p&&q[i.id]!==undefined&&pq[i.id]!==undefined?q[i.id]-pq[i.id]:'']);
+ xlsx('جرد-'+bname(d.b)+'-'+d.m+'-'+Date.now().toString(36).slice(-4)+'.xlsx',[[bname(d.b),[['القسم','الكود','الصنف','بالعربي','الجرد','الجرد السابق','الفرق']].concat(rows),W]]).catch(err);
+}
+function vHist(){
+ const B=sel(),all=[];
+ Object.entries(counts).forEach(([id,d])=>{if(B.includes(d.b))all.push({id,...d})});
+ all.sort((a,b)=>(b.t0||b.t||0)-(a.t0||a.t||0));
+ if(!all.length)return'<div class="m">مفيش جرد متسجل لسه</div>';
+ return all.map(x=>'<div class="card"><div class="row"><div class="n"><b>'+esc(bname(x.b))+' — جرد '+(sess(x.m,x.b).findIndex(y=>y.id===x.id)+1)+' ('+esc(x.m)+')</b><small>بدأ '+fmt(x.t0||x.t)+(x.done?' · أُرسل '+fmt(x.td):' · لم يُرسل')+' · '+nq(x)+' صنف'+(uname(x.by)?' · '+esc(uname(x.by)):'')+'</small></div><button class="s" style="width:auto" data-v="'+x.id+'">عرض</button><button class="s" style="width:auto" data-x="'+x.id+'">Excel</button></div></div>').join('');
 }
 function hash(s){let h=5381;for(const c of s)h=((h<<5)+h+c.charCodeAt(0))|0;return Math.abs(h).toString(36)}
 function parseWB(wb){
