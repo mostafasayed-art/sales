@@ -85,6 +85,7 @@ const iname=id=>(items.find(i=>i.id===id)||{}).name||id;
 const uname=id=>(users.find(u=>u.id===id)||{}).name||'';
 const cats=()=>[...new Set(items.map(i=>i.cat))];
 const src=i=>uimgs[i.id]||imgs[i.id]||'';
+const today=()=>new Date().toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
 const fmt=t=>t?new Date(t).toLocaleString('ar-EG',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
 const loadImgs=()=>fetch('images.json').then(r=>r.json()).then(j=>{imgs=j;render()}).catch(()=>{});
 const loadX=()=>window.XLSX?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=()=>no(new Error('تعذر تحميل مكتبة Excel، اتأكد من النت'));document.head.appendChild(s)});
@@ -126,13 +127,14 @@ const forgot=()=>{const e=$('#le').value.trim();if(!e){alert('اكتب الإي�
 const TABS=[['count','الجرد'],['rep','التقرير'],['hist','تاريخ الجرد'],['log','السجل'],['exp','صرف / تحويل'],['set','الإعدادات']];
 function head(){
  const wide=tab==='rep'||tab==='log'||tab==='hist';let h='';
- if(tab!=='set')h='<div class="bar">'+(tab==='hist'?'':'<input type="month" id="mo" value="'+month+'">')+(isAdmin?'<select id="br">'+(wide?'<option value="*"'+(branch==='*'?' selected':'')+'>كل الفروع</option>':'')+branches.map(b=>'<option value="'+b.id+'"'+(b.id===branch?' selected':'')+'>'+esc(b.name)+'</option>').join('')+'</select>':'<div class="card" style="margin:0;text-align:center">'+esc(bname(branch))+'</div>')+'</div>';
+ if(tab!=='set')h='<div class="bar">'+(tab==='hist'?'':isAdmin?'<input type="month" id="mo" value="'+month+'">':'<div class="card" style="margin:0;text-align:center">📅 '+today()+'</div>')+(isAdmin?'<select id="br">'+(wide?'<option value="*"'+(branch==='*'?' selected':'')+'>كل الفروع</option>':'')+branches.map(b=>'<option value="'+b.id+'"'+(b.id===branch?' selected':'')+'>'+esc(b.name)+'</option>').join('')+'</select>':'<div class="card" style="margin:0;text-align:center">'+esc(bname(branch))+'</div>')+'</div>';
  if(isAdmin)h='<div class="tabs">'+TABS.map(t=>'<button class="'+(tab===t[0]?'on':'')+'" data-t="'+t[0]+'">'+t[1]+'</button>').join('')+'</div>'+h;
  return h;
 }
 function render(){clearTimeout(rt);rt=setTimeout(draw,30)}
 function draw(){
  if(!me)return;
+ if(!isAdmin)month=ym(new Date());
  const a=document.activeElement;if(a&&(a.classList.contains('q')||['qs','en','eq','ic','in','ik','un','ue','up','bn'].includes(a.id)||a.hasAttribute('data-bn')))return;
  if(tab!=='rep'&&tab!=='log'&&tab!=='hist'&&branch==='*')branch=(branches[0]||{}).id||'';
  let h=head();
