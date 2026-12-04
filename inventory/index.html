@@ -71,7 +71,7 @@ const auth=firebase.auth(),db=firebase.firestore();
 db.enablePersistence().catch(()=>{});
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 let lim=40,rt,me=null,users=[],isAdmin=false,branches=[],items=[],imgs={},uimgs={},counts={},exps=[],tab='count',branch='',month=ym(new Date()),cat='',qs='',onlyDiff=false,etype='ex',eto='',unsubs=[],timer=null,upId='';
-let curId='',repMode='last';
+let curId='',repMode='last',rview='exp';
 const sess=(m,b)=>Object.entries(counts).filter(([k,d])=>d.m===m&&d.b===b).map(([k,d])=>({id:k,...d})).sort((a,c)=>(a.t0||a.t||0)-(c.t0||c.t||0));
 const pick=(m,b)=>{const L=sess(m,b),P=repMode==='done'?L.filter(x=>x.done):L;return P.length?P[P.length-1]:null};
 const curSess=()=>{const L=sess(month,branch);return curId&&L.some(x=>x.id===curId)?curId:(L.length?L[L.length-1].id:'')};
@@ -159,11 +159,12 @@ function wire(){
  document.querySelectorAll('[data-up]').forEach(e=>e.onclick=()=>{upId=e.dataset.up});
  document.querySelectorAll('[data-ed]').forEach(e=>e.onclick=()=>editItem(e.dataset.ed));
  document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{if(confirm('تحذف الحركة دي؟'))db.doc('inv_exp/'+b.dataset.d).delete().catch(err)});
- f('#more',()=>{lim+=40;render()});f('#newS',newSession);
+ f('#more',()=>{lim+=40;render()});f('#newS',newSession);f('#det',()=>{const k=curSess();if(k)viewSession(k);else alert('مفيش جرد لسه')});
  document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{curId=b.dataset.s;render()});
  document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>viewSession(b.dataset.v));
  document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>exportSession(b.dataset.x));
- const rm=$('#rmode');if(rm)rm.onchange=()=>{repMode=rm.value;render()};f('#sub',submit);f('#xlc',exportCount);f('#xlr',exportRep);f('#xll',exportLog);
+ const rm=$('#rmode');if(rm)rm.onchange=()=>{repMode=rm.value;render()};
+ const rv=$('#rview');if(rv)rv.onchange=()=>{rview=rv.value;render()};f('#sub',submit);f('#xlc',exportCount);f('#xlr',exportRep);f('#xll',exportLog);
  f('#addExp',addExp);f('#addIt',addIt);f('#addU',addU);
  f('#addBr',addBranch);f('#cpB',()=>copyBranches(false));f('#cpU',copyUsers);
  document.querySelectorAll('[data-bn]').forEach(i=>i.onchange=()=>{const v=i.value.trim();if(v)saveBranches(branches.map(b=>b.id===i.dataset.bn?{...b,name:v}:b))});
@@ -199,7 +200,7 @@ function submit(){
  const n=nq(d);
  if(n<items.length&&!confirm('جردت '+n+' من '+items.length+' صنف. تبعت كده؟'))return;
  clearTimeout(timer);const now=Date.now();
- db.doc('inv_counts/'+k).set({...d,m:month,b:branch,by:me.uid,t:now,n,done:true,td:now}).then(()=>{flash();alert('تم إرسال الجرد ✅')}).catch(err);
+ db.doc('inv_counts/'+k).set({...d,m:month,b:branch,by:me.uid,t:now,n,done:true,td:now}).then(()=>{flash();alert('تم إرسال الجرد ✅');viewSession(k)}).catch(err);
 }
 function vCount(){
  const L=sess(month,branch),k=curSess(),d=counts[k]||{},q=d.q||{},n=Object.keys(q).length,locked=!!d.done&&!isAdmin;
@@ -211,7 +212,7 @@ function vCount(){
  const F=items.filter(i=>(!cat||i.cat===cat)&&(!qs||(i.name+' '+(i.ar||'')+' '+i.code).toLowerCase().includes(qs.toLowerCase())));
  h+='<div class="gr">'+(F.slice(0,lim).map(i=>'<div class="card row"><div class="th"'+(src(i)?' data-z="'+i.id+'"><img loading="lazy" src="'+src(i)+'">':'>📦')+'</div><div class="n"><b>'+esc(i.name)+'</b><small>'+(i.ar?esc(i.ar)+' · ':'')+esc(i.code)+'</small>'+(isAdmin?'<div><label class="up" for="fi" data-up="'+i.id+'">📷 '+(src(i)?'غيّر':'ضيف')+' الصورة</label><span class="up" data-ed="'+i.id+'">✏️ تعديل</span></div>':'')+'</div><input class="q" type="number" inputmode="numeric" min="0" data-i="'+i.id+'" value="'+(q[i.id]??'')+'" placeholder="—"'+(locked?' disabled':'')+'></div>').join('')||'<div class="m">مفيش نتايج</div>')+'</div>';
  if(F.length>lim)h+='<button class="s" id="more" style="margin-top:8px">عرض المزيد ('+(F.length-lim)+')</button>';
- return h+'<div class="bar" style="margin-top:12px"><button id="sub"'+(d.done?' disabled':'')+'>إرسال الجرد ✅</button><button class="s" id="xlc">تحميل Excel</button></div>';
+ return h+'<div class="bar" style="margin-top:12px"><button id="sub"'+(d.done?' disabled':'')+'>إرسال الجرد ✅</button><button class="s" id="det">تفاصيل وفرق الجرد</button><button class="s" id="xlc">تحميل Excel</button></div>';
 }
 function editItem(id){
  const it=items.find(x=>x.id===id);if(!it)return;
@@ -250,34 +251,54 @@ function addExp(){
 }
 
 /* ===== التقرير ===== */
+function chron(b){
+ const L=Object.entries(counts).filter(([k,d])=>d.b===b).map(([k,d])=>({id:k,...d})).sort((a,c)=>(a.t0||a.t||0)-(c.t0||c.t||0));
+ return repMode==='done'?L.filter(x=>x.done):L;
+}
+function trio(b){
+ const L=sess(month,b),P=repMode==='done'?L.filter(x=>x.done):L,last=P.length?P[P.length-1]:null,first=P.length?P[0]:null;
+ let prev=null;if(last){const C=chron(b),i=C.findIndex(x=>x.id===last.id);prev=i>0?C[i-1]:null}
+ return{first,last,prev};
+}
 function calc(B){
- const pm=prevM(month),R=[],ex=exps.filter(e=>e.m===month);
+ const pm=prevM(month),R=[],ex=exps.filter(e=>e.m===month),T={};
+ B.forEach(b=>T[b]=trio(b));
  items.forEach(it=>{
-  let op=0,iss=0,tr=0,act=0,diff=0,has=false,cmp=false;
+  let op=0,iss=0,tr=0,act=0,diff=0,has=false,cmp=false,f=0,pp=0,dfl=0,dlp=0,hf=false,hp=false,cfl=false,clp=false;
   B.forEach(b=>{
-   const c=(pick(month,b)||{}).q||{},p=(pick(pm,b)||{}).q||{};
-   let s=0,t=0;
-   ex.forEach(e=>{if(e.i!==it.id)return;if(e.ty==='tr'){if(e.to===b)t+=e.q;if(e.b===b)t-=e.q}else if(e.b===b)s+=e.q});
-   iss+=s;tr+=t;
+   const c=(pick(month,b)||{}).q||{},p=(pick(pm,b)||{}).q||{},t=T[b];
+   let s=0,x=0;
+   ex.forEach(e=>{if(e.i!==it.id)return;if(e.ty==='tr'){if(e.to===b)x+=e.q;if(e.b===b)x-=e.q}else if(e.b===b)s+=e.q});
+   iss+=s;tr+=x;
    if(c[it.id]!==undefined){has=true;act+=c[it.id]}
    if(p[it.id]!==undefined)op+=p[it.id];
-   if(c[it.id]!==undefined&&p[it.id]!==undefined){cmp=true;diff+=c[it.id]-(p[it.id]+s+t)}
+   if(c[it.id]!==undefined&&p[it.id]!==undefined){cmp=true;diff+=c[it.id]-(p[it.id]+s+x)}
+   const fq=t.first?(t.first.q||{})[it.id]:undefined,lq=t.last?(t.last.q||{})[it.id]:undefined,vq=t.prev?(t.prev.q||{})[it.id]:undefined;
+   if(fq!==undefined){f+=fq;hf=true}
+   if(vq!==undefined){pp+=vq;hp=true}
+   if(fq!==undefined&&lq!==undefined&&t.first.id!==t.last.id){dfl+=lq-fq;cfl=true}
+   if(lq!==undefined&&vq!==undefined){dlp+=lq-vq;clp=true}
   });
-  if(has||iss||tr||op)R.push({it,op,iss,tr,act,diff:cmp?diff:null,has});
+  if(has||iss||tr||op||hp)R.push({it,op,iss,tr,act,diff:cmp?diff:null,has,f:hf?f:null,p:hp?pp:null,dfl:cfl?dfl:null,dlp:clp?dlp:null});
  });
  return R;
 }
 const sel=()=>branch==='*'?branches.map(b=>b.id):[branch];
 function vRep(){
- const B=sel(),R=calc(B),missing=B.filter(b=>!pick(month,b)).map(bname);
- const bad=R.filter(r=>r.diff!==null&&r.diff<0),tot=bad.reduce((s,r)=>s+r.diff,0);
- let h='<div class="sum"><div><b class="neg">'+bad.length+'</b><span class="mut">أصناف فيها عجز</span></div><div><b class="neg">'+tot+'</b><span class="mut">إجمالي العجز</span></div><div><b>'+R.filter(r=>r.has).length+'</b><span class="mut">أصناف اتجردت</span></div></div>';
- h+='<div class="bar"><select id="rmode"><option value="last"'+(repMode==='last'?' selected':'')+'>اعتمد آخر جرد في الشهر</option><option value="done"'+(repMode==='done'?' selected':'')+'>اعتمد آخر جرد اتبعت</option></select></div>';
+ const B=sel(),R=calc(B),missing=B.filter(b=>!pick(month,b)).map(bname),dk=rview==='fl'?'dfl':rview==='pv'?'dlp':'diff';
+ const bad=R.filter(r=>r[dk]!==null&&r[dk]<0),tot=bad.reduce((s,r)=>s+r[dk],0);
+ const sg=v=>v===null?'—':(v>0?'+':'')+v,cl=v=>v<0?'neg':v>0?'pos':'';
+ let h='<div class="bar"><select id="rview">'+[['exp','الفرق المحاسبي (الشهر اللي فات + صرف + تحويل)'],['fl','الفرق بين أول جرد وآخر جرد في الشهر'],['pv','الفرق بين آخر جرد والجرد اللي قبله']].map(o=>'<option value="'+o[0]+'"'+(rview===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select><select id="rmode"><option value="last"'+(repMode==='last'?' selected':'')+'>اعتمد آخر جرد في الشهر</option><option value="done"'+(repMode==='done'?' selected':'')+'>اعتمد الجرود المُرسلة بس</option></select></div>';
+ h+='<div class="sum"><div><b class="neg">'+bad.length+'</b><span class="mut">أصناف فيها عجز</span></div><div><b class="neg">'+tot+'</b><span class="mut">إجمالي العجز</span></div><div><b>'+R.filter(r=>r.has).length+'</b><span class="mut">أصناف اتجردت</span></div></div>';
+ if(branch!=='*'){const t=trio(branch),ft=x=>fmt(x&&(x.t0||x.t));h+='<div class="card mut">أول جرد: '+ft(t.first)+' · آخر جرد: '+ft(t.last)+' · الجرد اللي قبله: '+ft(t.prev)+'</div>'}
  if(missing.length)h+='<div class="card mut">لسه ما جردوش الشهر ده: '+esc(missing.join('، '))+'</div>';
  h+='<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="od" style="width:auto"'+(onlyDiff?' checked':'')+'> اعرض الأصناف اللي فيها فرق بس</label>';
- const rows=R.filter(r=>!onlyDiff||(r.diff!==null&&r.diff!==0));
- h+='<div class="card tw"><table><tr><th>الصنف</th><th>الشهر اللي فات</th><th>صرف</th><th>تحويل</th><th>الجرد</th><th>الفرق</th></tr>'+rows.map(r=>'<tr class="'+(r.diff!==null&&r.diff<0?'bad':'')+'"><td>'+esc(r.it.name)+(r.it.ar?'<br><small>'+esc(r.it.ar)+'</small>':'')+'</td><td>'+r.op+'</td><td>'+r.iss+'</td><td>'+(r.tr>0?'+':'')+r.tr+'</td><td>'+(r.has?r.act:'—')+'</td><td class="'+(r.diff<0?'neg':r.diff>0?'pos':'')+'"><b>'+(r.diff===null?'—':(r.diff>0?'+':'')+r.diff)+'</b></td></tr>').join('')+'</table></div>';
- return h+'<div class="mut" style="margin:6px 0">الفرق = الجرد − (الشهر اللي فات + الصرف + التحويل). سالب = عجز أو كسر. بيتحسب بس لو الصنف اتجرد الشهرين.</div><button class="s" id="xlr">تحميل التقرير Excel</button>';
+ const rows=R.filter(r=>!onlyDiff||(r[dk]!==null&&r[dk]!==0));
+ const H=rview==='fl'?['أول جرد','آخر جرد','الفرق']:rview==='pv'?['الجرد اللي قبله','آخر جرد','الفرق']:['الشهر اللي فات','صرف','تحويل','الجرد','الفرق'];
+ const cells=r=>rview==='fl'?[r.f??'—',r.has?r.act:'—']:rview==='pv'?[r.p??'—',r.has?r.act:'—']:[r.op,r.iss,(r.tr>0?'+':'')+r.tr,r.has?r.act:'—'];
+ h+='<div class="card tw"><table><tr><th>الصنف</th>'+H.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+rows.map(r=>'<tr class="'+(r[dk]!==null&&r[dk]<0?'bad':'')+'"><td>'+esc(r.it.name)+(r.it.ar?'<br><small>'+esc(r.it.ar)+'</small>':'')+'</td>'+cells(r).map(c=>'<td>'+c+'</td>').join('')+'<td class="'+cl(r[dk])+'"><b>'+sg(r[dk])+'</b></td></tr>').join('')+'</table></div>';
+ const note=rview==='fl'?'الفرق = آخر جرد − أول جرد في الشهر (لو الفرع جرد مرة واحدة بس مفيش فرق).':rview==='pv'?'الفرق = آخر جرد − الجرد اللي قبله مباشرة (حتى لو في الشهر اللي فات).':'الفرق = الجرد − (الشهر اللي فات + الصرف + التحويل).';
+ return h+'<div class="mut" style="margin:6px 0">'+note+' سالب = نقص أو كسر.</div><button class="s" id="xlr">تحميل التقرير Excel</button>';
 }
 
 /* ===== السجل ===== */
@@ -310,14 +331,14 @@ function exportCount(){
  xlsx('جرد-'+bname(branch)+'-'+month+(L.length>1?'-'+(L.findIndex(x=>x.id===k)+1):'')+'.xlsx',[[bname(branch),[['القسم','الكود','الصنف','بالعربي','الكمية']].concat(items.map(i=>[i.cat,i.code||'',i.name,i.ar||'',q[i.id]??''])),W]]).catch(err);
 }
 function exportRep(){
- const B=sel(),hdr=['القسم','الكود','الصنف','بالعربي','الشهر السابق','صرف','تحويل (صافي)','الجرد','الفرق'];
- const mk=ids=>calc(ids).map(r=>[r.it.cat,r.it.code||'',r.it.name,r.it.ar||'',r.op,r.iss,r.tr,r.has?r.act:'',r.diff===null?'':r.diff]);
- const sh=[];
+ const B=sel(),hdr=['القسم','الكود','الصنف','بالعربي','الشهر السابق','صرف','تحويل (صافي)','الجرد','الفرق المحاسبي','أول جرد','فرق أول↔آخر','الجرد اللي قبل الأخير','فرق آخر↔اللي قبله'];
+ const mk=ids=>calc(ids).map(r=>[r.it.cat,r.it.code||'',r.it.name,r.it.ar||'',r.op,r.iss,r.tr,r.has?r.act:'',r.diff===null?'':r.diff,r.f??'',r.dfl===null?'':r.dfl,r.p??'',r.dlp===null?'':r.dlp]);
+ const w=W.concat([{wch:12},{wch:12},{wch:14},{wch:14}]),sh=[];
  if(branch==='*'){
   sh.push(['مقارنة الفروع',[['القسم','الكود','الصنف','بالعربي'].concat(B.map(bname))].concat(items.map(i=>[i.cat,i.code||'',i.name,i.ar||''].concat(B.map(b=>{const v=((pick(month,b)||{}).q||{})[i.id];return v===undefined?'':v}))))]);
-  sh.push(['إجمالي',[hdr].concat(mk(B)),W]);
+  sh.push(['إجمالي',[hdr].concat(mk(B)),w]);
  }
- B.forEach(b=>sh.push([bname(b),[hdr].concat(mk([b])),W]));
+ B.forEach(b=>sh.push([bname(b),[hdr].concat(mk([b])),w]));
  xlsx('تقرير-'+(branch==='*'?'كل-الفروع':bname(branch))+'-'+month+'.xlsx',sh).catch(err);
 }
 function exportLog(){
@@ -338,10 +359,16 @@ function sessRows(id){
  return items.filter(i=>q[i.id]!==undefined||(pq&&pq[i.id]!==undefined)).map(i=>({it:i,v:q[i.id],pv:pq?pq[i.id]:undefined}));
 }
 function viewSession(id){
- const d=counts[id]||{},p=prevOf(id),R=sessRows(id);
+ const d=counts[id];if(!d)return;
+ const p=prevOf(id),R=sessRows(id),D=R.map(r=>({...r,df:p&&r.v!==undefined&&r.pv!==undefined?r.v-r.pv:null}));
+ const neg=D.filter(r=>r.df!==null&&r.df<0).length,pos=D.filter(r=>r.df!==null&&r.df>0).length;
+ const body=only=>D.filter(r=>!only||(r.df!==null&&r.df!==0)).map(r=>'<tr class="'+(r.df!==null&&r.df<0?'bad':'')+'"><td>'+esc(r.it.name)+(r.it.ar?'<br><small>'+esc(r.it.ar)+'</small>':'')+'</td><td>'+(r.v??'—')+'</td>'+(p?'<td>'+(r.pv??'—')+'</td><td class="'+(r.df<0?'neg':r.df>0?'pos':'')+'"><b>'+(r.df===null?'—':(r.df>0?'+':'')+r.df)+'</b></td>':'')+'</tr>').join('');
  const z=document.createElement('div');z.className='zm';z.style.alignItems='flex-start';z.style.overflow='auto';
- z.innerHTML='<div class="card" style="width:min(720px,96%);margin:4vh 0"><div class="row"><h2 class="n">'+esc(bname(d.b))+' — '+esc(d.m)+'</h2><button class="s" id="vx" style="width:auto">إغلاق</button></div><div class="mut" style="margin-bottom:8px">'+(p?'المقارنة بالجرد السابق ('+fmt(p.t0||p.t)+')':'ده أول جرد للفرع')+'</div><div class="tw"><table><tr><th>الصنف</th><th>الجرد</th>'+(p?'<th>السابق</th><th>الفرق</th>':'')+'</tr>'+R.map(r=>{const df=p&&r.v!==undefined&&r.pv!==undefined?r.v-r.pv:null;return'<tr><td>'+esc(r.it.name)+'</td><td>'+(r.v??'—')+'</td>'+(p?'<td>'+(r.pv??'—')+'</td><td class="'+(df<0?'neg':df>0?'pos':'')+'">'+(df===null?'—':(df>0?'+':'')+df)+'</td>':'')+'</tr>'}).join('')+'</table></div></div>';
- document.body.appendChild(z);z.querySelector('#vx').onclick=()=>z.remove();
+ z.innerHTML='<div class="card" style="width:min(720px,96%);margin:4vh 0"><div class="row"><h2 class="n">'+esc(bname(d.b))+' — '+fmt(d.t0||d.t)+'</h2><button class="s" id="vx" style="width:auto">إغلاق</button></div><div class="mut" style="margin-bottom:8px">'+(p?'مقارنة بالجرد السابق ('+fmt(p.t0||p.t)+') — الفرق = الجرد الحالي − السابق (من غير الصرف والتحويل)':'ده أول جرد للفرع، مفيش جرد قبله للمقارنة')+'</div>'+(p?'<div class="sum"><div><b class="neg">'+neg+'</b><span class="mut">أصناف نقصت</span></div><div><b class="pos">'+pos+'</b><span class="mut">أصناف زادت</span></div><div><b>'+D.length+'</b><span class="mut">أصناف</span></div></div><label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="vd" style="width:auto"> اعرض الأصناف اللي فيها فرق بس</label>':'')+'<div class="tw"><table><tr><th>الصنف</th><th>الجرد</th>'+(p?'<th>السابق</th><th>الفرق</th>':'')+'</tr><tbody id="vb">'+body(false)+'</tbody></table></div><div class="bar" style="margin-top:8px"><button class="s" id="vxl">تحميل Excel</button></div></div>';
+ document.body.appendChild(z);
+ z.querySelector('#vx').onclick=()=>z.remove();
+ z.querySelector('#vxl').onclick=()=>exportSession(id);
+ const vd=z.querySelector('#vd');if(vd)vd.onchange=()=>{z.querySelector('#vb').innerHTML=body(vd.checked)};
 }
 function exportSession(id){
  const d=counts[id]||{},p=prevOf(id),pq=p?(p.q||{}):{},q=d.q||{};
