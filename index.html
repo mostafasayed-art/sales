@@ -87,6 +87,9 @@ auth.onAuthStateChanged(async u=>{
     if(isAdmin)unsubs.push(db.collection('users').onSnapshot(q=>{users=q.docs.map(d=>({uid:d.id,...d.data()}));if(tab==='set')render()}));
     if(isAdmin)unsubs.push(db.collection('headcount').onSnapshot(q=>{hcErr='';q.docChanges().forEach(ch=>{if(ch.type==='removed')delete hc[ch.doc.id];else hc[ch.doc.id]=ch.doc.data()});if(tab==='hc')render()},e=>{hcErr=e.message||'error';if(tab==='hc')render()}));
     else if(can('hc'))myB().forEach(bid=>unsubs.push(db.doc('headcount/'+bid).onSnapshot(d=>{hcErr='';if(d.exists)hc[bid]=d.data();else delete hc[bid];if(tab==='hc')render()},e=>{hcErr=e.message||'error';if(tab==='hc')render()})));
+    const hrL=q=>{hrErr='';q.docChanges().forEach(ch=>{if(ch.type==='removed')delete hrd[ch.doc.id];else hrd[ch.doc.id]=ch.doc.data()});if(tab==='hc')render()},hrE=e=>{hrErr=e.message||'error';if(tab==='hc')render()};
+    if(isAdmin)unsubs.push(db.collection('hr').onSnapshot(hrL,hrE));
+    else if(can('hc'))myB().forEach(bid=>unsubs.push(db.collection('hr').where('branch','==',bid).onSnapshot(hrL,hrE)));
     sub();
   }catch(e){$('#app').textContent='تعذر التحميل: '+e.message}
 });
@@ -519,18 +522,85 @@ function hcRowsHTML(bid,ro){
   const c=hcCalc(bid),others=cfg.branches.filter(b=>b.id!==bid),all=c.emps.slice().sort(hsort),list=all.filter(hmatch);
   const ttl=e=>ro?`<td>${hesc(e.title)||'—'}</td>`:`<td><select style="min-width:150px;${HT.includes(e.title)?'':'border-color:var(--bad)'}" onchange="hcTitle('${bid}','${e.id}',this.value)"><option value="" ${HT.includes(e.title)?'':'selected'}>— اختار الوظيفة —</option>${HT.map(t=>`<option ${e.title===t?'selected':''}>${t}</option>`).join('')}</select></td>`;
   const act=e=>ro?'':`<td style="white-space:nowrap"><select style="width:auto;min-width:110px" onchange="hcMove('${bid}','${e.id}',this.value)"><option value="">نقل إلى…</option>${others.map(b=>`<option value="${b.id}">${bFull(b)}</option>`).join('')}</select> <button class="sm" onclick="hcEdit('${e.id}')">تعديل</button> <button class="sm" onclick="hcDel('${bid}','${e.id}')">حذف</button></td>`;
-  const rowsH=list.map(e=>`<tr><td>${hesc(e.no)}</td><td style="text-align:start">${hesc(e.name)}</td>${ttl(e)}<td style="text-align:start;white-space:normal">${hesc(e.note)}</td>${act(e)}</tr>`).join('')||`<tr><td colspan="${ro?4:5}">${all.length?'مفيش نتايج مطابقة للبحث':'لا يوجد موظفين'}</td></tr>`;
+  const rowsH=list.map(e=>`<tr><td>${hesc(e.no)}</td><td style="text-align:start"><a style="cursor:pointer;color:var(--acc);text-decoration:underline" onclick="hcOpen('${e.id}')">${hesc(e.name)}</a></td>${ttl(e)}<td style="text-align:start;white-space:normal">${hesc(e.note)}</td>${act(e)}</tr>`).join('')||`<tr><td colspan="${ro?4:5}">${all.length?'مفيش نتايج مطابقة للبحث':'لا يوجد موظفين'}</td></tr>`;
   return{rowsH,n:list.length,total:all.length}
 }
 function hcResHTML(){
   const all=[];gb().forEach(b=>((hc[b.id]||{}).emps||[]).forEach(e=>all.push({...e,bid:b.id,bn:b.name})));
   if(!hsq.trim()&&!hft)return `<span class="mut">اكتب اسم أو رقم وظيفي، أو اختار وظيفة، وهتظهر النتايج هنا (من ${all.length} موظف).</span>`;
   const list=all.filter(hmatch).sort((a,b)=>a.bn.localeCompare(b.bn)||hsort(a,b));
-  return `<p class="mut">${list.length} نتيجة${list.length>300?' (بيعرض أول 300)':''}</p><div class="sc"><table><thead><tr><th>الفرع</th><th>الرقم الوظيفي</th><th>الاسم</th><th>الوظيفة</th><th>ملاحظات</th><th></th></tr></thead><tbody>${list.slice(0,300).map(e=>`<tr><td>${hesc(e.bn)}</td><td>${hesc(e.no)}</td><td style="text-align:start">${hesc(e.name)}</td><td>${hesc(e.title)||'بدون وظيفة'}</td><td style="text-align:start;white-space:normal">${hesc(e.note)}</td><td><button class="sm" onclick="hb='${e.bid}';hedit=null;render()">فتح الفرع</button></td></tr>`).join('')||'<tr><td colspan="6">مفيش نتايج مطابقة</td></tr>'}</tbody></table></div>`
+  return `<p class="mut">${list.length} نتيجة${list.length>300?' (بيعرض أول 300)':''}</p><div class="sc"><table><thead><tr><th>الفرع</th><th>الرقم الوظيفي</th><th>الاسم</th><th>الوظيفة</th><th>ملاحظات</th><th></th></tr></thead><tbody>${list.slice(0,300).map(e=>`<tr><td>${hesc(e.bn)}</td><td>${hesc(e.no)}</td><td style="text-align:start"><a style="cursor:pointer;color:var(--acc);text-decoration:underline" onclick="hcOpen('${e.id}')">${hesc(e.name)}</a></td><td>${hesc(e.title)||'بدون وظيفة'}</td><td style="text-align:start;white-space:normal">${hesc(e.note)}</td><td><button class="sm" onclick="hb='${e.bid}';hedit=null;render()">فتح الفرع</button></td></tr>`).join('')||'<tr><td colspan="6">مفيش نتايج مطابقة</td></tr>'}</tbody></table></div>`
 }
 function hcSrch(bid){
   if(bid){const R=hcRowsHTML(bid,!isAdmin);$('#hbody').innerHTML=R.rowsH;$('#hcnt').textContent=R.n+(R.n!==R.total?' من '+R.total:'')}
   else $('#hres').innerHTML=hcResHTML()
+}
+let hrd={},hrErr='',hemp=null,hetab='uni';
+const LT={vac:'Vacation',ph:'PH'},UN=[['shirt','قميص'],['pants','بنطلون'],['pull','بلوفر']];
+const hrBase=(e,bid)=>({branch:bid,rm:e.title==='Restaurant Manager',y:new Date().getFullYear(),vac0:0,ph0:0,ob:false,uni:{},leaves:[]});
+const hrSave=(e,bid,patch)=>{const r=db.doc('hr/'+e.id);return(hrd[e.id]?r.update(patch):r.set({...hrBase(e,bid),...patch})).then(()=>alert('تم الحفظ ✅')).catch(err)};
+const hcFind=id=>{for(const b of gb()){const e=((hc[b.id]||{}).emps||[]).find(x=>x.id===id);if(e)return{e,bid:b.id}}return null};
+const canLv=(e,bid)=>isAdmin||(can('lv')&&myB().includes(bid)&&e.title!=='Restaurant Manager');
+const hcOpen=id=>{hemp=id;hetab='uni';render()};
+function hrCalc(d){
+  const y=d.y||new Date().getFullYear(),tk={vac:0,ph:0};
+  (d.leaves||[]).forEach(l=>{if(String(l.from).slice(0,4)===String(y)&&tk[l.t]!==undefined)tk[l.t]+=+l.days||0});
+  return{y,vac:{o:+d.vac0||0,t:tk.vac,r:(+d.vac0||0)-tk.vac},ph:{o:+d.ph0||0,t:tk.ph,r:(+d.ph0||0)-tk.ph}}
+}
+function hcUni(e,bid,d){
+  const u=(d&&d.uni)||{};
+  if(!isAdmin)return `<div class="card"><h2>Uniform</h2>${UN.map(([k,l])=>`<div class="kv"><span>${l}</span><b>${hesc(u[k])||'—'}</b></div>`).join('')}</div>`;
+  return `<div class="card"><h2>Uniform</h2><div class="row">${UN.map(([k,l])=>`<div class="f"><label>مقاس ${l}</label><input id="hu_${k}" list="hsz" value="${hesc(u[k])}" placeholder="مثلًا M"></div>`).join('')}</div><datalist id="hsz">${['XS','S','M','L','XL','XXL','3XL'].map(x=>`<option value="${x}">`).join('')}</datalist><button class="p" style="margin-top:8px" onclick="hrUni('${e.id}','${bid}')">حفظ المقاسات</button></div>`
+}
+function hrUni(id,bid){const f=hcFind(id);if(!f||!isAdmin)return;const uni={};UN.forEach(([k])=>uni[k]=$('#hu_'+k).value.trim());hrSave(f.e,bid,{uni})}
+function hrOpenForm(e,bid,d,edit){
+  const y=(d&&d.y)||new Date().getFullYear();
+  return `<div class="row"><div class="f"><label>السنة</label><input id="hoy" type="number" value="${y}"></div><div class="f"><label>رصيد Vacation من أول السنة (أيام)</label><input id="hov" type="number" step="0.5" value="${d&&d.ob?d.vac0:''}"></div><div class="f"><label>رصيد PH من أول السنة (أيام)</label><input id="hop" type="number" step="0.5" value="${d&&d.ob?d.ph0:''}"></div></div><button class="p" style="margin-top:8px" onclick="hrOpen('${e.id}','${bid}')">${edit?'حفظ الرصيد':'تحديد الرصيد'}</button>`
+}
+function hrOpen(id,bid){
+  const f=hcFind(id);if(!f||!isAdmin)return;
+  const y=+$('#hoy').value,v=$('#hov').value,p=$('#hop').value;
+  if(!(y>2000)||v===''||p===''||isNaN(+v)||isNaN(+p)){alert('اكتب السنة ورصيد Vacation ورصيد PH');return}
+  hrSave(f.e,bid,{y,vac0:+v,ph0:+p,ob:true,rm:f.e.title==='Restaurant Manager'})
+}
+function hrLeaveForm(e,bid){
+  const t=today();
+  return `<div class="card"><h2>تسجيل إجازة</h2><div class="row"><div class="f"><label>النوع</label><select id="hlk"><option value="vac">Vacation</option><option value="ph">PH</option></select></div><div class="f"><label>من</label><input id="hlf" type="date" value="${t}" onchange="hrDays()"></div><div class="f"><label>إلى</label><input id="hlt" type="date" value="${t}" onchange="hrDays()"></div><div class="f"><label>عدد الأيام</label><input id="hld" type="number" step="0.5" min="0.5" value="1"></div></div><div class="f" style="margin-top:8px"><label>ملاحظات</label><input id="hln"></div><button class="p" style="margin-top:8px" onclick="hrAddLv('${e.id}','${bid}')">إضافة الإجازة</button></div>`
+}
+function hrDays(){const a=$('#hlf').value,b=$('#hlt').value;if(a&&b&&b>=a)$('#hld').value=Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/864e5)+1}
+function hrAddLv(id,bid){
+  const f=hcFind(id),d=hrd[id];if(!f||!d||!d.ob||!canLv(f.e,bid))return;
+  const t=$('#hlk').value,from=$('#hlf').value,to=$('#hlt').value,days=+$('#hld').value,note=$('#hln').value.trim();
+  if(!from||!to||to<from||!(days>0)){alert('اكتب تواريخ صحيحة وعدد أيام أكبر من صفر');return}
+  const c=hrCalc(d),inY=from.slice(0,4)===String(c.y);
+  if(!inY&&!confirm(`تاريخ الإجازة مش في سنة الرصيد (${c.y}) فمش هتتخصم من الرصيد. تكمل؟`))return;
+  const rem=c[t].r-(inY?days:0);
+  if(rem<0&&!confirm(`الإجازة هتخلي رصيد ${LT[t]} سالب (${N(rem,1)}). تكمل؟`))return;
+  const en={id:eid(),t,from,to,days,note,by:me.name||me.email||me.uid,at:Date.now()};
+  db.doc('hr/'+id).update({leaves:firebase.firestore.FieldValue.arrayUnion(en)}).then(()=>alert('تم تسجيل الإجازة ✅')).catch(err)
+}
+function hrDelLv(id,lid){
+  const d=hrd[id];if(!isAdmin||!d||!confirm('حذف الإجازة؟ الأيام هترجع للرصيد.'))return;
+  db.doc('hr/'+id).update({leaves:(d.leaves||[]).filter(l=>l.id!==lid)}).catch(err)
+}
+function hcVac(e,bid,d){
+  const adm=isAdmin,isRM=e.title==='Restaurant Manager';
+  const note=hrErr?`<div class="card"><b class="bad">مش قادر أقرأ بيانات الإجازات.</b><p class="mut">${hesc(hrErr)} · لازم تنشر قواعد Firestore الجديدة (ملف firestore.rules).</p></div>`:'';
+  if(!d||!d.ob)return `${note}<div class="card"><h2>Vacation Balance</h2>${adm?'<p class="mut">حدد الرصيد الافتتاحي من أول السنة عشان تقدر تسجل الإجازات.</p>'+hrOpenForm(e,bid,d,false):'<span class="mut">الرصيد لسه ما اتحددش. الأدمن لازم يدخل الرصيد الافتتاحي الأول.</span>'}</div>`;
+  const c=hrCalc(d);
+  const rows=['vac','ph'].map(t=>`<tr><td>${LT[t]}</td><td>${N(c[t].o,1)}</td><td>${N(c[t].t,1)}</td><td class="${c[t].r<0?'bad':c[t].r<=2?'warn':'ok'}"><b>${N(c[t].r,1)}</b></td></tr>`).join('');
+  const sum=`<div class="card sc"><h2>الرصيد لسنة ${c.y}</h2><table><thead><tr><th>النوع</th><th>الرصيد من أول السنة</th><th>اللي اتاخد</th><th>المتبقي</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const add=canLv(e,bid)?hrLeaveForm(e,bid):`<div class="card"><span class="mut">${isRM?'إجازات Restaurant Manager بيدخلها الأدمن بس.':'مفيش صلاحية لتسجيل إجازات الموظف ده.'}</span></div>`;
+  const ls=(d.leaves||[]).slice().sort((a,b)=>String(b.from).localeCompare(String(a.from)));
+  const log=`<div class="card sc"><h2>سجل الإجازات (${ls.length})</h2><table><thead><tr><th>النوع</th><th>من</th><th>إلى</th><th>الأيام</th><th>ملاحظات</th><th>اتدخلت بواسطة</th>${adm?'<th></th>':''}</tr></thead><tbody>${ls.map(l=>`<tr><td>${LT[l.t]||hesc(l.t)}</td><td>${hesc(l.from)}</td><td>${hesc(l.to)}</td><td>${N(l.days,1)}</td><td style="text-align:start;white-space:normal">${hesc(l.note)}</td><td>${hesc(l.by)}</td>${adm?`<td><button class="sm" onclick="hrDelLv('${e.id}','${l.id}')">حذف</button></td>`:''}</tr>`).join('')||`<tr><td colspan="${adm?7:6}">لا يوجد إجازات</td></tr>`}</tbody></table></div>`;
+  const open=adm?`<div class="card"><h2>تعديل الرصيد الافتتاحي</h2>${hrOpenForm(e,bid,d,true)}</div>`:'';
+  return `${note}${sum}${add}${log}${open}`
+}
+function hcEmp(){
+  const f=hcFind(hemp);if(!f){hemp=null;return ''}
+  const{e,bid}=f,d=hrd[e.id];
+  return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${hesc(e.name)}</h2><span class="mut">#${hesc(e.no)} · ${hesc(e.title)||'بدون وظيفة'} · ${bName(bid)}</span></div><button class="sm" onclick="hemp=null;render()">⬅ رجوع</button></div></div>
+  <div class="tabs"><button class="${hetab==='uni'?'on':''}" onclick="hetab='uni';render()">Uniform</button><button class="${hetab==='vac'?'on':''}" onclick="hetab='vac';render()">Vacation Balance</button></div>${hetab==='uni'?hcUni(e,bid,d):hcVac(e,bid,d)}`
 }
 function hcBranch(bid,ro){
   const c=hcCalc(bid),d=hc[bid]||{},cov=c.req?c.act/c.req*100:NaN,others=cfg.branches.filter(b=>b.id!==bid);
@@ -552,21 +622,23 @@ async function hcMove(bid,id,to){
   const bt=db.batch();
   bt.set(db.doc('headcount/'+bid),{emps:src.filter(x=>x.id!==id)},{merge:true});
   bt.set(db.doc('headcount/'+to),{emps:[...((hc[to]||{}).emps||[]),e]},{merge:true});
+  if(hrd[id])bt.update(db.doc('hr/'+id),{branch:to});
   try{await bt.commit()}catch(x){err(x)}
 }
 const hcSet=(bid,o)=>db.doc('headcount/'+bid).set(o,{merge:true}).catch(err);
 const hcReq=(bid,i,v)=>hcSet(bid,{req:{[i]:+v||0}});
 const hcReqT=(bid,v)=>hcSet(bid,{reqT:+v||0});
-const hcTitle=(bid,id,t)=>hcSet(bid,{emps:((hc[bid]||{}).emps||[]).map(e=>e.id===id?{...e,title:t}:e)});
+const hcTitle=(bid,id,t)=>{if(hrd[id])db.doc('hr/'+id).update({rm:t==='Restaurant Manager'}).catch(()=>{});return hcSet(bid,{emps:((hc[bid]||{}).emps||[]).map(e=>e.id===id?{...e,title:t}:e)})};
 const hcEdit=id=>{hedit=id;render()};
-const hcDel=(bid,id)=>{if(confirm('حذف الموظف؟'))hcSet(bid,{emps:((hc[bid]||{}).emps||[]).filter(e=>e.id!==id)})};
+const hcDel=(bid,id)=>{if(confirm('حذف الموظف؟ بياناته (Uniform والإجازات) هتتمسح كمان.')){if(hrd[id])db.doc('hr/'+id).delete().catch(()=>{});hcSet(bid,{emps:((hc[bid]||{}).emps||[]).filter(e=>e.id!==id)})}};
 function hcSave(bid){
   const no=$('#hn').value.trim(),name=$('#hm').value.trim(),title=$('#ht').value,note=$('#hz').value.trim();
   if(!no||!name){alert('اكتب الرقم الوظيفي والاسم');return}
   for(const b of cfg.branches){if(((hc[b.id]||{}).emps||[]).some(e=>e.no===no&&e.id!==hedit)){alert('الرقم الوظيفي ده مستخدم قبل كده في '+b.name);return}}
   const emps=((hc[bid]||{}).emps||[]).slice();
   if(hedit){const i=emps.findIndex(e=>e.id===hedit);if(i>=0)emps[i]={...emps[i],no,name,title,note}}else emps.push({id:eid(),no,name,title,note});
-  hedit=null;hcSet(bid,{emps})
+  const hid=hedit;hedit=null;if(hid&&hrd[hid])db.doc('hr/'+hid).update({rm:title==='Restaurant Manager'}).catch(()=>{});
+  hcSet(bid,{emps})
 }
 async function hcImport(inp,bid){
   const f=inp.files[0];if(!f)return;
@@ -587,11 +659,13 @@ async function hcImport(inp,bid){
     if(!add&&!upd)throw new Error('مفيش صفوف صالحة في الملف');
     if(!confirm(`هيتضاف ${add} وهيتحدّث ${upd} موظف.`+(bad.length?`\n${bad.length} موظف وظيفتهم فاضية أو مش معروفة، هيتضافوا بدون وظيفة وتختارها من الجدول.`:'')+'\nتكمل؟'))return;
     await hcSet(bid,{emps});
+    emps.forEach(e=>{const d=hrd[e.id];if(d&&d.rm!==(e.title==='Restaurant Manager'))db.doc('hr/'+e.id).update({rm:e.title==='Restaurant Manager'}).catch(()=>{})});
   }catch(e){alert('تعذر الاستيراد: '+(e.message||e))}
   inp.value=''
 }
 function hcView(){
   const note=hcErr?`<div class="card"><b class="bad">مش قادر أقرأ بيانات الـ Headcount.</b><p class="mut">${hesc(hcErr)} · حسابك: ${me.role}</p><p class="mut">لازم تنشر قواعد Firestore الجديدة (ملف firestore.rules) في نفس مشروع Ovio sales وتدوس Publish، وبعدها اعمل Refresh.</p></div>`:'';
+  if(hemp){const x=hcEmp();if(x)return `${note}${x}`}
   if(!isAdmin){
     const ub=gb();if(!ub.length)return `${note}<div class="card">حسابك مش مربوط بفرع. كلم الأدمن.</div>`;
     if(ub.length===1||(hb!=='all'&&!ub.some(b=>b.id===hb)))hb=ub[0].id;
@@ -695,17 +769,17 @@ async function expX(kind){
   const r=expData();if(!r)return;
   if(kind==='pdf')pdfPrint(r.title,r.sheets.filter(s=>!s.noPdf));else await xlsxOut(r.file,r.sheets)
 }
-const PERMS=[['sv','يشوف المبيعات'],['se','يدخل المبيعات'],['hc','يشوف Headcount']];
+const PERMS=[['sv','يشوف المبيعات'],['se','يدخل المبيعات'],['hc','يشوف Headcount'],['lv','يدخل إجازات موظفين فرعه (بيشوف Headcount تلقائيًا)']];
 let uedit=null;
 function userTabs(){const t=[];if(can('sv')){if(myB().length>1)t.push(['tot','الإجمالي']);t.push(['sum','الفروع'],['day','يوم بيوم'])}if(can('se'))t.push(['entry','إدخال']);if(can('hc'))t.push(['hc','Headcount']);return t}
 function permBox(id,u){
-  const pm=u?(Array.isArray(u.perms)?u.perms:['sv','se','hc']):['sv'],br=u?(Array.isArray(u.branches)?u.branches:(u.branch?[u.branch]:[])):[];
+  const pm=u?(Array.isArray(u.perms)?u.perms:['sv','se','hc','lv']):['sv'],br=u?(Array.isArray(u.branches)?u.branches:(u.branch?[u.branch]:[])):[];
   const L='display:flex;gap:8px;align-items:center;font-size:14px;color:var(--tx)';
   return `<div class="f" style="margin-top:8px"><label>اليوزر يقدر يعمل إيه</label>${PERMS.map(([k,l])=>`<label style="${L}"><input type="checkbox" id="pm_${id}_${k}" style="width:auto" ${pm.includes(k)?'checked':''}>${l}</label>`).join('')}</div>
   <div class="f" style="margin-top:8px"><label>الفروع اللي يشوفها (ممكن أكتر من فرع)</label>${cfg.branches.map(b=>`<label style="${L}"><input type="checkbox" id="bc_${id}_${b.id}" style="width:auto" ${br.includes(b.id)?'checked':''}>${bFull(b)}</label>`).join('')}</div>`
 }
-const readPerm=id=>({perms:PERMS.map(p=>p[0]).filter(k=>$('#pm_'+id+'_'+k).checked),branches:cfg.branches.map(b=>b.id).filter(i=>$('#bc_'+id+'_'+i).checked)});
-const uSum=u=>{if(u.role==='admin')return 'أدمن (كل حاجة)';const pm=(Array.isArray(u.perms)?u.perms:['sv','se','hc']).map(k=>(PERMS.find(p=>p[0]===k)||[0,k])[1]).join(' · ')||'بدون صلاحيات',br=(Array.isArray(u.branches)?u.branches:(u.branch?[u.branch]:[])).map(bName).join('، ')||'بدون فروع';return pm+' — '+br};
+const readPerm=id=>{const perms=PERMS.map(p=>p[0]).filter(k=>$('#pm_'+id+'_'+k).checked);if(perms.includes('lv')&&!perms.includes('hc'))perms.push('hc');return{perms,branches:cfg.branches.map(b=>b.id).filter(i=>$('#bc_'+id+'_'+i).checked)}};
+const uSum=u=>{if(u.role==='admin')return 'أدمن (كل حاجة)';const pm=(Array.isArray(u.perms)?u.perms:['sv','se','hc','lv']).map(k=>(PERMS.find(p=>p[0]===k)||[0,k])[1]).join(' · ')||'بدون صلاحيات',br=(Array.isArray(u.branches)?u.branches:(u.branch?[u.branch]:[])).map(bName).join('، ')||'بدون فروع';return pm+' — '+br};
 function saveU(id){
   const role=$('#ured').value,{perms,branches}=readPerm('e');
   if(role==='user'&&(!perms.length||!branches.length)){alert('اختار صلاحية واحدة على الأقل وفرع واحد على الأقل');return}
