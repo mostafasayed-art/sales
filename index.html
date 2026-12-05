@@ -550,9 +550,14 @@ function hrCalc(d){
 function hcUni(e,bid,d){
   const u=(d&&d.uni)||{};
   if(!isAdmin)return `<div class="card"><h2>Uniform</h2>${UN.map(([k,l])=>`<div class="kv"><span>${l}</span><b>${hesc(u[k])||'—'}</b></div>`).join('')}</div>`;
-  return `<div class="card"><h2>Uniform</h2><div class="row">${UN.map(([k,l])=>`<div class="f"><label>مقاس ${l}</label><input id="hu_${k}" list="hsz" value="${hesc(u[k])}" placeholder="مثلًا M"></div>`).join('')}</div><datalist id="hsz">${['XS','S','M','L','XL','XXL','3XL'].map(x=>`<option value="${x}">`).join('')}</datalist><button class="p" style="margin-top:8px" onclick="hrUni('${e.id}','${bid}')">حفظ المقاسات</button></div>`
+  return `<div class="card"><h2>Uniform</h2><div class="row">${UN.map(([k,l])=>k==='pants'?`<div class="f"><label>مقاس ${l} (رقم)</label><input id="hu_pants" type="number" inputmode="numeric" min="20" max="70" step="1" list="hszp" value="${u.pants!==undefined&&u.pants!==''&&isFinite(+u.pants)?hesc(u.pants):''}" placeholder="مثلًا 32">${u.pants&&!isFinite(+u.pants)?`<span class="mut">المقاس القديم: ${hesc(u.pants)}</span>`:''}</div>`:`<div class="f"><label>مقاس ${l}</label><input id="hu_${k}" list="hsz" value="${hesc(u[k])}" placeholder="مثلًا M"></div>`).join('')}</div><datalist id="hsz">${['XS','S','M','L','XL','XXL','3XL'].map(x=>`<option value="${x}">`).join('')}</datalist><datalist id="hszp">${Array.from({length:19},(_,i)=>28+i).map(x=>`<option value="${x}">`).join('')}</datalist><button class="p" style="margin-top:8px" onclick="hrUni('${e.id}','${bid}')">حفظ المقاسات</button></div>`
 }
-function hrUni(id,bid){const f=hcFind(id);if(!f||!isAdmin)return;const uni={};UN.forEach(([k])=>uni[k]=$('#hu_'+k).value.trim());hrSave(f.e,bid,{uni})}
+function hrUni(id,bid){
+  const f=hcFind(id);if(!f||!isAdmin)return;const uni={};
+  UN.forEach(([k])=>uni[k]=$('#hu_'+k).value.trim());
+  if(uni.pants!==''){const n=Number(uni.pants);if(!isFinite(n)||n<=0){alert('مقاس البنطلون لازم يكون رقم');return}uni.pants=String(n)}
+  hrSave(f.e,bid,{uni})
+}
 function hrOpenForm(e,bid,d,edit){
   const y=(d&&d.y)||new Date().getFullYear();
   return `<div class="row"><div class="f"><label>السنة</label><input id="hoy" type="number" value="${y}"></div><div class="f"><label>رصيد Vacation من أول السنة (أيام)</label><input id="hov" type="number" step="0.5" value="${d&&d.ob?d.vac0:''}"></div><div class="f"><label>رصيد PH من أول السنة (أيام)</label><input id="hop" type="number" step="0.5" value="${d&&d.ob?d.ph0:''}"></div></div><button class="p" style="margin-top:8px" onclick="hrOpen('${e.id}','${bid}')">${edit?'حفظ الرصيد':'تحديد الرصيد'}</button>`
