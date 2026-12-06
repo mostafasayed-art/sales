@@ -535,13 +535,19 @@ function hcSrch(bid){
   if(bid){const R=hcRowsHTML(bid,!isAdmin);$('#hbody').innerHTML=R.rowsH;$('#hcnt').textContent=R.n+(R.n!==R.total?' من '+R.total:'')}
   else $('#hres').innerHTML=hcResHTML()
 }
-let hrd={},hrErr='',hemp=null,hetab='uni';
+let hrd={},hrErr='',hemp=null,hetab='uni',hustT='';
 const LT={vac:'Vacation',ph:'PH'},UN=[['shirt','قميص'],['pants','بنطلون'],['pull','بلوفر']];
 const hrBase=(e,bid)=>({branch:bid,rm:e.title==='Restaurant Manager',y:new Date().getFullYear(),vac0:0,ph0:0,ob:false,uni:{},leaves:[]});
-const hrSave=(e,bid,patch)=>{const r=db.doc('hr/'+e.id);return(hrd[e.id]?r.update(patch):r.set({...hrBase(e,bid),...patch})).then(()=>alert('تم الحفظ ✅')).catch(err)};
+const hrSt=t=>{hustT=t;const el=$('#hust');if(el)el.textContent=t};
+const hrSave=(e,bid,patch,quiet)=>{
+  const r=db.doc('hr/'+e.id);if(quiet)hrSt('جاري الحفظ…');
+  return(hrd[e.id]?r.update(patch):r.set({...hrBase(e,bid),...patch}))
+    .then(()=>{if(quiet)hrSt('تم الحفظ ✓ '+new Date().toLocaleTimeString('en-GB'));else alert('تم الحفظ ✅')})
+    .catch(x=>{if(quiet)hrSt('فشل الحفظ: '+(x.message||x)+' (لازم تنشر قواعد Firestore الجديدة)');else err(x)})
+};
 const hcFind=id=>{for(const b of gb()){const e=((hc[b.id]||{}).emps||[]).find(x=>x.id===id);if(e)return{e,bid:b.id}}return null};
 const canLv=(e,bid)=>isAdmin||(can('lv')&&myB().includes(bid)&&e.title!=='Restaurant Manager');
-const hcOpen=id=>{hemp=id;hetab='uni';render()};
+const hcOpen=id=>{hemp=id;hetab='uni';hustT='';render()};
 function hrCalc(d){
   const y=d.y||new Date().getFullYear(),tk={vac:0,ph:0};
   (d.leaves||[]).forEach(l=>{if(String(l.from).slice(0,4)===String(y)&&tk[l.t]!==undefined)tk[l.t]+=+l.days||0});
@@ -550,13 +556,13 @@ function hrCalc(d){
 function hcUni(e,bid,d){
   const u=(d&&d.uni)||{};
   if(!isAdmin)return `<div class="card"><h2>Uniform</h2>${UN.map(([k,l])=>`<div class="kv"><span>${l}</span><b>${hesc(u[k])||'—'}</b></div>`).join('')}</div>`;
-  return `<div class="card"><h2>Uniform</h2><div class="row">${UN.map(([k,l])=>k==='pants'?`<div class="f"><label>مقاس ${l} (رقم)</label><input id="hu_pants" type="number" inputmode="numeric" min="20" max="70" step="1" list="hszp" value="${u.pants!==undefined&&u.pants!==''&&isFinite(+u.pants)?hesc(u.pants):''}" placeholder="مثلًا 32">${u.pants&&!isFinite(+u.pants)?`<span class="mut">المقاس القديم: ${hesc(u.pants)}</span>`:''}</div>`:`<div class="f"><label>مقاس ${l}</label><input id="hu_${k}" list="hsz" value="${hesc(u[k])}" placeholder="مثلًا M"></div>`).join('')}</div><datalist id="hsz">${['XS','S','M','L','XL','XXL','3XL'].map(x=>`<option value="${x}">`).join('')}</datalist><datalist id="hszp">${Array.from({length:19},(_,i)=>28+i).map(x=>`<option value="${x}">`).join('')}</datalist><button class="p" style="margin-top:8px" onclick="hrUni('${e.id}','${bid}')">حفظ المقاسات</button></div>`
+  return `<div class="card"><h2>Uniform</h2><div class="row">${UN.map(([k,l])=>k==='pants'?`<div class="f"><label>مقاس ${l} (رقم)</label><input id="hu_pants" type="number" inputmode="numeric" min="20" max="70" step="1" list="hszp" value="${u.pants!==undefined&&u.pants!==''&&isFinite(+u.pants)?hesc(u.pants):''}" placeholder="مثلًا 32" onchange="hrUni('${e.id}','${bid}',true)">${u.pants&&!isFinite(+u.pants)?`<span class="mut">المقاس القديم: ${hesc(u.pants)}</span>`:''}</div>`:`<div class="f"><label>مقاس ${l}</label><input id="hu_${k}" list="hsz" value="${hesc(u[k])}" placeholder="مثلًا M" onchange="hrUni('${e.id}','${bid}',true)"></div>`).join('')}</div><datalist id="hsz">${['XS','S','M','L','XL','XXL','3XL'].map(x=>`<option value="${x}">`).join('')}</datalist><datalist id="hszp">${Array.from({length:19},(_,i)=>28+i).map(x=>`<option value="${x}">`).join('')}</datalist><div style="margin-top:8px"><span id="hust" class="mut">${hesc(hustT||'بيتحفظ تلقائيًا أول ما تخلّص كل خانة')}</span> <button class="sm" onclick="hrUni('${e.id}','${bid}')">حفظ الآن</button></div></div>`
 }
-function hrUni(id,bid){
+function hrUni(id,bid,quiet){
   const f=hcFind(id);if(!f||!isAdmin)return;const uni={};
   UN.forEach(([k])=>uni[k]=$('#hu_'+k).value.trim());
-  if(uni.pants!==''){const n=Number(uni.pants);if(!isFinite(n)||n<=0){alert('مقاس البنطلون لازم يكون رقم');return}uni.pants=String(n)}
-  hrSave(f.e,bid,{uni})
+  if(uni.pants!==''){const n=Number(uni.pants);if(!isFinite(n)||n<=0){if(quiet)hrSt('مقاس البنطلون لازم يكون رقم');else alert('مقاس البنطلون لازم يكون رقم');return}uni.pants=String(n)}
+  return hrSave(f.e,bid,{uni},quiet)
 }
 function hrOpenForm(e,bid,d,edit){
   const y=(d&&d.y)||new Date().getFullYear();
@@ -717,13 +723,27 @@ function rawSheet(list){
 function hcEmpRows(list,withB){
   return list.slice().sort((a,b)=>(a.bn||'').localeCompare(b.bn||'')||HT.indexOf(a.title)-HT.indexOf(b.title)||String(a.no).localeCompare(String(b.no),undefined,{numeric:true})).map(e=>[...(withB?[e.bn]:[]),e.no,e.name,e.title||'بدون وظيفة',e.note||''])
 }
+function hrSheets(list,logPdf){
+  const U=[['الفرع','الرقم الوظيفي','الاسم','الوظيفة','قميص','بنطلون','بلوفر']],
+    V=[['الفرع','الرقم الوظيفي','الاسم','الوظيفة','السنة','Vacation رصيد','Vacation اتاخد','Vacation متبقي','PH رصيد','PH اتاخد','PH متبقي']],
+    L=[['الفرع','الرقم الوظيفي','الاسم','النوع','من','إلى','الأيام','ملاحظات','اتدخلت بواسطة']];
+  list.slice().sort((a,b)=>(a.bn||'').localeCompare(b.bn||'')||hsort(a.e,b.e)).forEach(({e,bn})=>{
+    const d=hrd[e.id],u=(d&&d.uni)||{},t=e.title||'بدون وظيفة',pn=u.pants===''||u.pants==null?'':(isFinite(+u.pants)?+u.pants:u.pants);
+    U.push([bn,e.no,e.name,t,u.shirt||'',pn,u.pull||'']);
+    if(d&&d.ob){const c=hrCalc(d);V.push([bn,e.no,e.name,t,c.y,c.vac.o,c.vac.t,c.vac.r,c.ph.o,c.ph.t,c.ph.r]);
+      (d.leaves||[]).slice().sort((a,b)=>String(a.from).localeCompare(String(b.from))).forEach(l=>L.push([bn,e.no,e.name,LT[l.t]||l.t,l.from,l.to,+l.days||0,l.note||'',l.by||'']))}
+    else V.push([bn,e.no,e.name,t,'','','','','','','']);
+  });
+  return[{name:'Uniform',rows:U},{name:'Vacation Balance',rows:V},{name:'سجل الإجازات',rows:L,noPdf:!logPdf}]
+}
 function hcExp(){
   const g=gtitle(),bid=hb;
+  if(hemp){const f=hcFind(hemp);if(f)return{title:`${f.e.name} — Uniform و Vacation Balance`,file:`employee-${f.e.no||f.e.id}`,sheets:hrSheets([{e:f.e,bn:bName(f.bid)}],true)}}
   if(bid&&bid!=='all'){
     const c=hcCalc(bid),n=bName(bid);
     return{title:`Headcount — ${n}`,file:`headcount-${n}`,sheets:[
       {name:'الوظائف',rows:[['الوظيفة','المطلوب','الموجود','الفرق (سالب = عجز)'],...HT.map((t,i)=>[t,c.rq[i]||'',c.cnt[i],c.rq[i]?c.cnt[i]-c.rq[i]:'']),['الإجمالي',c.req||'',c.act,c.req?c.act-c.req:'']]},
-      {name:'الموظفين',rows:[['الرقم الوظيفي','الاسم','الوظيفة','ملاحظات'],...hcEmpRows(c.emps.map(e=>({...e,bn:n})),false)]}]}
+      {name:'الموظفين',rows:[['الرقم الوظيفي','الاسم','الوظيفة','ملاحظات'],...hcEmpRows(c.emps.map(e=>({...e,bn:n})),false)]},...hrSheets(c.emps.map(e=>({e,bn:n})),false)]}
   }
   const{rs,T}=hcAll(),mx=f=>[...rs.map(x=>f(x.c)),0];
   const all=[];rs.forEach(({b,c})=>c.emps.forEach(e=>all.push({...e,bn:b.name})));
@@ -732,7 +752,7 @@ function hcExp(){
     {name:'الموجود حسب الوظيفة',rows:[['الوظيفة',...rs.map(x=>x.b.name),'الإجمالي'],...HT.map((t,i)=>[t,...rs.map(x=>x.c.cnt[i]),T.cnt[i]]),['الإجمالي',...rs.map(x=>x.c.act),T.act]]},
     {name:'المطلوب حسب الوظيفة',rows:[['الوظيفة',...rs.map(x=>x.b.name),'الإجمالي'],...HT.map((t,i)=>[t,...rs.map(x=>x.c.rq[i]||''),T.rq[i]||''])]},
     {name:'العجز حسب الوظيفة',rows:[['الوظيفة',...rs.map(x=>x.b.name),'الإجمالي'],...HT.map((t,i)=>[t,...rs.map(x=>x.c.rq[i]?Math.max(0,x.c.rq[i]-x.c.cnt[i]):''),T.rq[i]?Math.max(0,T.rq[i]-T.cnt[i]):''])]},
-    {name:'كل الموظفين',rows:[['الفرع','الرقم الوظيفي','الاسم','الوظيفة','ملاحظات'],...hcEmpRows(all,true)]}]}
+    {name:'كل الموظفين',rows:[['الفرع','الرقم الوظيفي','الاسم','الوظيفة','ملاحظات'],...hcEmpRows(all,true)]},...hrSheets(all.map(x=>({e:x,bn:x.bn})),false)]}
 }
 function expData(){
   const g=isAdmin?GN[grp]:'فروعك';
