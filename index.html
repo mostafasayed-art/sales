@@ -535,19 +535,32 @@ function hcSrch(bid){
   if(bid){const R=hcRowsHTML(bid,!isAdmin);$('#hbody').innerHTML=R.rowsH;$('#hcnt').textContent=R.n+(R.n!==R.total?' من '+R.total:'')}
   else $('#hres').innerHTML=hcResHTML()
 }
-let hrd={},hrErr='',hemp=null,hetab='uni',hustT='';
+let hrd={},hrErr='',hemp=null,hetab='uni',hustT='',histT='';
 const LT={vac:'Vacation',ph:'PH'},UN=[['shirt','قميص'],['pants','بنطلون'],['pull','بلوفر']];
 const hrBase=(e,bid)=>({branch:bid,rm:e.title==='Restaurant Manager',y:new Date().getFullYear(),vac0:0,ph0:0,ob:false,uni:{},leaves:[]});
 const hrSt=t=>{hustT=t;const el=$('#hust');if(el)el.textContent=t};
+const hiSt=t=>{histT=t;const el=$('#hist');if(el)el.textContent=t};
 const hrSave=(e,bid,patch,quiet)=>{
-  const r=db.doc('hr/'+e.id);if(quiet)hrSt('جاري الحفظ…');
+  const st=typeof quiet==='function'?quiet:(quiet?hrSt:null),r=db.doc('hr/'+e.id);if(st)st('جاري الحفظ…');
   return(hrd[e.id]?r.update(patch):r.set({...hrBase(e,bid),...patch}))
-    .then(()=>{if(quiet)hrSt('تم الحفظ ✓ '+new Date().toLocaleTimeString('en-GB'));else alert('تم الحفظ ✅')})
-    .catch(x=>{if(quiet)hrSt('فشل الحفظ: '+(x.message||x)+' (لازم تنشر قواعد Firestore الجديدة)');else err(x)})
+    .then(()=>{if(st)st('تم الحفظ ✓ '+new Date().toLocaleTimeString('en-GB'));else alert('تم الحفظ ✅')})
+    .catch(x=>{if(st)st('فشل الحفظ: '+(x.message||x)+' (لازم تنشر قواعد Firestore الجديدة)');else err(x)})
 };
+function tenure(hd){
+  if(!hd)return '';const a=new Date(hd+'T12:00:00'),b=new Date();
+  let m=(b.getFullYear()-a.getFullYear())*12+b.getMonth()-a.getMonth();if(b.getDate()<a.getDate())m--;
+  if(m<0)return 'لسه ما بدأش';if(m<1)return 'أقل من شهر';
+  const y=Math.floor(m/12),r=m%12;return [y?y+' سنة':'',r?r+' شهر':''].filter(Boolean).join(' و ')
+}
+function hrInfo(id,bid){
+  const f=hcFind(id);if(!f||!isAdmin)return;
+  const area=$('#hia').value.trim(),hd=$('#hih').value,t=$('#hten');
+  if(t)t.textContent=tenure(hd)||'—';
+  return hrSave(f.e,bid,{area,hd},hiSt)
+}
 const hcFind=id=>{for(const b of gb()){const e=((hc[b.id]||{}).emps||[]).find(x=>x.id===id);if(e)return{e,bid:b.id}}return null};
 const canLv=(e,bid)=>isAdmin||(can('lv')&&myB().includes(bid)&&e.title!=='Restaurant Manager');
-const hcOpen=id=>{hemp=id;hetab='uni';hustT='';render()};
+const hcOpen=id=>{hemp=id;hetab='uni';hustT='';histT='';render()};
 function hrCalc(d){
   const y=d.y||new Date().getFullYear(),tk={vac:0,ph:0};
   (d.leaves||[]).forEach(l=>{if(String(l.from).slice(0,4)===String(y)&&tk[l.t]!==undefined)tk[l.t]+=+l.days||0});
@@ -610,7 +623,8 @@ function hcVac(e,bid,d){
 function hcEmp(){
   const f=hcFind(hemp);if(!f){hemp=null;return ''}
   const{e,bid}=f,d=hrd[e.id];
-  return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${hesc(e.name)}</h2><span class="mut">#${hesc(e.no)} · ${hesc(e.title)||'بدون وظيفة'} · ${bName(bid)}</span></div><button class="sm" onclick="hemp=null;render()">⬅ رجوع</button></div></div>
+  const info=isAdmin?`<div class="row" style="margin-top:10px"><div class="f"><label>المنطقة السكنية</label><input id="hia" value="${hesc(d&&d.area)}" placeholder="مثلًا التجمع الخامس" onchange="hrInfo('${e.id}','${bid}')"></div><div class="f"><label>تاريخ التعيين</label><input id="hih" type="date" value="${hesc(d&&d.hd)}" onchange="hrInfo('${e.id}','${bid}')"></div></div><div class="kv" style="margin-top:6px"><span>مدة الخدمة</span><b id="hten">${tenure(d&&d.hd)||'—'}</b></div><div class="mut" id="hist" style="margin-top:2px">${hesc(histT||'بيتحفظ تلقائيًا')}</div>`:`<div class="kv" style="margin-top:8px"><span>المنطقة السكنية</span><b>${hesc(d&&d.area)||'—'}</b></div><div class="kv"><span>تاريخ التعيين</span><b>${hesc(d&&d.hd)||'—'}</b></div>${d&&d.hd?`<div class="kv"><span>مدة الخدمة</span><b>${tenure(d.hd)}</b></div>`:''}`;
+  return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${hesc(e.name)}</h2><span class="mut">#${hesc(e.no)} · ${hesc(e.title)||'بدون وظيفة'} · ${bName(bid)}</span></div><button class="sm" onclick="hemp=null;render()">⬅ رجوع</button></div>${info}</div>
   <div class="tabs"><button class="${hetab==='uni'?'on':''}" onclick="hetab='uni';render()">Uniform</button><button class="${hetab==='vac'?'on':''}" onclick="hetab='vac';render()">Vacation Balance</button></div>${hetab==='uni'?hcUni(e,bid,d):hcVac(e,bid,d)}`
 }
 function hcBranch(bid,ro){
@@ -721,7 +735,7 @@ function rawSheet(list){
   return{name:'بيانات خام',rows:L,noPdf:true}
 }
 function hcEmpRows(list,withB){
-  return list.slice().sort((a,b)=>(a.bn||'').localeCompare(b.bn||'')||HT.indexOf(a.title)-HT.indexOf(b.title)||String(a.no).localeCompare(String(b.no),undefined,{numeric:true})).map(e=>[...(withB?[e.bn]:[]),e.no,e.name,e.title||'بدون وظيفة',e.note||''])
+  return list.slice().sort((a,b)=>(a.bn||'').localeCompare(b.bn||'')||HT.indexOf(a.title)-HT.indexOf(b.title)||String(a.no).localeCompare(String(b.no),undefined,{numeric:true})).map(e=>{const r=hrd[e.id]||{};return[...(withB?[e.bn]:[]),e.no,e.name,e.title||'بدون وظيفة',e.note||'',r.area||'',r.hd||'',tenure(r.hd)]})
 }
 function hrSheets(list,logPdf){
   const U=[['الفرع','الرقم الوظيفي','الاسم','الوظيفة','قميص','بنطلون','بلوفر']],
@@ -738,12 +752,12 @@ function hrSheets(list,logPdf){
 }
 function hcExp(){
   const g=gtitle(),bid=hb;
-  if(hemp){const f=hcFind(hemp);if(f)return{title:`${f.e.name} — Uniform و Vacation Balance`,file:`employee-${f.e.no||f.e.id}`,sheets:hrSheets([{e:f.e,bn:bName(f.bid)}],true)}}
+  if(hemp){const f=hcFind(hemp);if(f)return{title:`${f.e.name} — Uniform و Vacation Balance`,file:`employee-${f.e.no||f.e.id}`,sheets:[{name:'بيانات الموظف',rows:[['الفرع','الرقم الوظيفي','الاسم','الوظيفة','المنطقة السكنية','تاريخ التعيين','مدة الخدمة','ملاحظات'],[bName(f.bid),f.e.no,f.e.name,f.e.title||'بدون وظيفة',(hrd[f.e.id]||{}).area||'',(hrd[f.e.id]||{}).hd||'',tenure((hrd[f.e.id]||{}).hd),f.e.note||'']]},...hrSheets([{e:f.e,bn:bName(f.bid)}],true)]}}
   if(bid&&bid!=='all'){
     const c=hcCalc(bid),n=bName(bid);
     return{title:`Headcount — ${n}`,file:`headcount-${n}`,sheets:[
       {name:'الوظائف',rows:[['الوظيفة','المطلوب','الموجود','الفرق (سالب = عجز)'],...HT.map((t,i)=>[t,c.rq[i]||'',c.cnt[i],c.rq[i]?c.cnt[i]-c.rq[i]:'']),['الإجمالي',c.req||'',c.act,c.req?c.act-c.req:'']]},
-      {name:'الموظفين',rows:[['الرقم الوظيفي','الاسم','الوظيفة','ملاحظات'],...hcEmpRows(c.emps.map(e=>({...e,bn:n})),false)]},...hrSheets(c.emps.map(e=>({e,bn:n})),false)]}
+      {name:'الموظفين',rows:[['الرقم الوظيفي','الاسم','الوظيفة','ملاحظات','المنطقة السكنية','تاريخ التعيين','مدة الخدمة'],...hcEmpRows(c.emps.map(e=>({...e,bn:n})),false)]},...hrSheets(c.emps.map(e=>({e,bn:n})),false)]}
   }
   const{rs,T}=hcAll(),mx=f=>[...rs.map(x=>f(x.c)),0];
   const all=[];rs.forEach(({b,c})=>c.emps.forEach(e=>all.push({...e,bn:b.name})));
@@ -752,7 +766,7 @@ function hcExp(){
     {name:'الموجود حسب الوظيفة',rows:[['الوظيفة',...rs.map(x=>x.b.name),'الإجمالي'],...HT.map((t,i)=>[t,...rs.map(x=>x.c.cnt[i]),T.cnt[i]]),['الإجمالي',...rs.map(x=>x.c.act),T.act]]},
     {name:'المطلوب حسب الوظيفة',rows:[['الوظيفة',...rs.map(x=>x.b.name),'الإجمالي'],...HT.map((t,i)=>[t,...rs.map(x=>x.c.rq[i]||''),T.rq[i]||''])]},
     {name:'العجز حسب الوظيفة',rows:[['الوظيفة',...rs.map(x=>x.b.name),'الإجمالي'],...HT.map((t,i)=>[t,...rs.map(x=>x.c.rq[i]?Math.max(0,x.c.rq[i]-x.c.cnt[i]):''),T.rq[i]?Math.max(0,T.rq[i]-T.cnt[i]):''])]},
-    {name:'كل الموظفين',rows:[['الفرع','الرقم الوظيفي','الاسم','الوظيفة','ملاحظات'],...hcEmpRows(all,true)]},...hrSheets(all.map(x=>({e:x,bn:x.bn})),false)]}
+    {name:'كل الموظفين',rows:[['الفرع','الرقم الوظيفي','الاسم','الوظيفة','ملاحظات','المنطقة السكنية','تاريخ التعيين','مدة الخدمة'],...hcEmpRows(all,true)]},...hrSheets(all.map(x=>({e:x,bn:x.bn})),false)]}
 }
 function expData(){
   const g=isAdmin?GN[grp]:'فروعك';
